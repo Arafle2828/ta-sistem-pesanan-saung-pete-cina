@@ -1,6 +1,6 @@
 import express from "express";
 import crypto from "node:crypto";
-import { query, pool, generateQrToken } from "../config/db.js";
+import { query, pool, generateQrToken, getRestaurantSettings } from "../config/db.js";
 import { authenticate } from "../middleware/auth.js";
 
 const router = express.Router();
@@ -25,6 +25,20 @@ router.post("/", async (req, res) => {
     }
 
     await client.query("BEGIN");
+    const settings = await getRestaurantSettings(client);
+    const sessionDurationMinutes = settings.session_duration_minutes || 15;
+
+    if (!settings.is_ordering_open) {
+      throw new Error(
+        "Mohon maaf, pemesanan QR sedang ditutup sementara oleh pihak restoran. Silakan hubungi pelayan atau kasir."
+      );
+    }
+
+    if (order_type === "takeaway" && !settings.allow_takeaway_qr) {
+      throw new Error(
+        "Pemesanan Bawa Pulang (Takeaway) melalui QR meja saat ini tidak diizinkan."
+      );
+    }
 
     // Ambil & validasi meja beserta kunci sesi (Mencegah tabrakan Meja 1 & Meja 2 / Pelanggan Berbeda)
     let tableId = null;
@@ -52,7 +66,7 @@ router.post("/", async (req, res) => {
            VALUES ($1, $2, $3, 'occupied')
            ON CONFLICT (table_number) DO UPDATE SET status = 'occupied'
            RETURNING *`,
-          [resolvedTableNumber, newQr, `/order?qr=${newQr}`]
+          [resolvedTableNumber, newQr, `/order/${newQr}`]
         );
       }
 
@@ -70,7 +84,10 @@ router.post("/", async (req, res) => {
         const now = new Date();
         const expiresAt = table.session_expires_at ? new Date(table.session_expires_at) : null;
         const isTimerActive = Boolean(expiresAt && expiresAt > now);
-        const isLocked = Boolean(table.active_session_token) && (isTimerActive || hasActiveOrders);
+        const isLocked =
+          Boolean(settings.strict_session_lock) &&
+          Boolean(table.active_session_token) &&
+          (isTimerActive || hasActiveOrders);
 
         // 1. Jika meja sedang dikunci oleh sesi perangkat lain, tolak agar tidak terjadi tabrakan meja!
         if (isLocked && (!resolvedSessionToken || resolvedSessionToken !== table.active_session_token)) {
@@ -79,14 +96,15 @@ router.post("/", async (req, res) => {
           );
         }
 
-        // 2. Jika pemegang sesi yang sama tapi waktu 15 menit memilih menu sudah habis, tolak dan minta perbarui sesi
+        // 2. Jika pemegang sesi yang sama tapi waktu memilih menu sudah habis, tolak dan minta perbarui sesi
         if (
+          settings.strict_session_lock &&
           table.active_session_token &&
           resolvedSessionToken === table.active_session_token &&
           !isTimerActive
         ) {
           throw new Error(
-            `Waktu maksimal pemesanan (15 menit) di Meja ${table.table_number} telah habis. Silakan perbarui sesi atau scan ulang QR Code meja.`
+            `Waktu maksimal pemesanan (${sessionDurationMinutes} menit) di Meja ${table.table_number} telah habis. Silakan perbarui sesi atau scan ulang QR Code meja.`
           );
         }
 
@@ -98,9 +116,9 @@ router.post("/", async (req, res) => {
           `UPDATE tables
            SET status = 'occupied',
                active_session_token = $1,
-               session_expires_at = COALESCE(session_expires_at, CURRENT_TIMESTAMP + INTERVAL '15 minutes')
-           WHERE id = $2`,
-          [resolvedSessionToken, tableId]
+               session_expires_at = COALESCE(session_expires_at, CURRENT_TIMESTAMP + ($2 || ' minutes')::interval)
+           WHERE id = $3`,
+          [resolvedSessionToken, String(sessionDurationMinutes), tableId]
         );
       }
     }
@@ -147,12 +165,42 @@ router.post("/", async (req, res) => {
       });
     }
 
+    const subtotalAmount = calculatedTotal;
+    const taxAmount = settings.tax_enabled
+      ? Math.round(subtotalAmount * (Number(settings.tax_percent || 0) / 100))
+      : 0;
+    const serviceAmount = settings.service_charge_enabled
+      ? Math.round(subtotalAmount * (Number(settings.service_charge_percent || 0) / 100))
+      : 0;
+    const finalTotal = subtotalAmount + taxAmount + serviceAmount;
+
     // Buat record pesanan di tabel orders
     const orderRes = await client.query(
-      `INSERT INTO orders (table_id, session_token, customer_name, order_type, status, notes, total_amount)
-       VALUES ($1, $2, $3, $4, 'new', $5, $6)
-       RETURNING *`,
-      [tableId, resolvedSessionToken, customer_name || "Pelanggan", order_type || "dine-in", notes || null, calculatedTotal]
+      `INSERT INTO orders (
+        table_id,
+        session_token,
+        customer_name,
+        order_type,
+        status,
+        notes,
+        subtotal_amount,
+        tax_amount,
+        service_amount,
+        total_amount
+      )
+      VALUES ($1, $2, $3, $4, 'new', $5, $6, $7, $8, $9)
+      RETURNING *`,
+      [
+        tableId,
+        resolvedSessionToken,
+        customer_name || "Pelanggan",
+        order_type || "dine-in",
+        notes || null,
+        subtotalAmount,
+        taxAmount,
+        serviceAmount,
+        finalTotal,
+      ]
     );
 
     const createdOrder = orderRes.rows[0];
@@ -175,7 +223,7 @@ router.post("/", async (req, res) => {
       `INSERT INTO payments (order_id, payment_method, amount_paid, change_amount, payment_status)
        VALUES ($1, $2, $3, 0, 'pending')
        ON CONFLICT (order_id) DO NOTHING`,
-      [createdOrder.id, methodNormalized, calculatedTotal]
+      [createdOrder.id, methodNormalized, finalTotal]
     );
 
     await client.query("COMMIT");
@@ -350,7 +398,8 @@ router.patch("/:id/status", authenticate, async (req, res) => {
     // Jika pesanan selesai atau dibatalkan, bebaskan meja jika tidak ada pesanan aktif lain di meja itu
     let freedTable = null;
     if (status === "completed" || status === "cancelled") {
-      if (updatedOrder.table_id) {
+      const settings = await getRestaurantSettings();
+      if (settings.auto_release_table && updatedOrder.table_id) {
         const activeOrders = await query(
           "SELECT id FROM orders WHERE table_id = $1 AND status NOT IN ('completed', 'cancelled') AND id != $2",
           [updatedOrder.table_id, updatedOrder.id]

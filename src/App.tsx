@@ -8,6 +8,7 @@ export default function App() {
     <Routes>
       <Route path="/" element={<CustomerOrder />} />
       <Route path="/order" element={<CustomerOrder />} />
+      <Route path="/order/:qrToken" element={<CustomerOrder />} />
       <Route path="/kitchen" element={<OrderMonitor />} />
       <Route path="/admin" element={<AdminLayout />} />
       <Route path="*" element={<Navigate to="/" replace />} />

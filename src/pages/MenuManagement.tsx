@@ -124,16 +124,16 @@ export default function MenuManagement() {
   };
 
   return (
-    <div className="h-full overflow-y-auto bg-beige px-6 py-6 space-y-5">
+    <div className="h-full overflow-y-auto bg-beige px-4 py-4 sm:px-6 sm:py-6 space-y-4 sm:space-y-5">
       {/* Header */}
-      <div className="flex items-start justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-dark font-serif">Manajemen Menu</h1>
-          <p className="text-dark/50 text-sm mt-0.5">{items.length} menu terdaftar</p>
+          <h1 className="text-xl sm:text-2xl font-bold text-dark font-serif">Manajemen Menu</h1>
+          <p className="text-dark/50 text-xs sm:text-sm mt-0.5">{items.length} menu terdaftar</p>
         </div>
         <button
           onClick={openAdd}
-          className="flex items-center gap-2 bg-primary text-white text-sm font-semibold px-4 py-2.5 rounded-xl hover:bg-primary-deep transition-colors shadow-sm shadow-primary/20 shrink-0"
+          className="flex items-center gap-2 bg-primary text-white text-xs sm:text-sm font-semibold px-3.5 py-2 sm:px-4 sm:py-2.5 rounded-xl hover:bg-primary-deep transition-colors shadow-sm shadow-primary/20 shrink-0"
         >
           <Plus size={16} />
           Tambah Menu
@@ -141,8 +141,8 @@ export default function MenuManagement() {
       </div>
 
       {/* Filter Bar */}
-      <div className="bg-white rounded-2xl border border-beige-dark p-4 flex flex-wrap items-center gap-3">
-        <div className="relative flex-1 min-w-52">
+      <div className="bg-white rounded-2xl border border-beige-dark p-3 sm:p-4 flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3">
+        <div className="relative flex-1 sm:min-w-52">
           <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-dark/30" />
           <input
             value={search}
@@ -151,13 +151,13 @@ export default function MenuManagement() {
             className="w-full pl-9 pr-4 py-2 rounded-xl border border-beige-dark bg-beige text-sm text-dark outline-none focus:border-primary transition-colors"
           />
         </div>
-        <div className="flex items-center gap-1 flex-wrap">
-          <SlidersHorizontal size={14} className="text-dark/30 mr-1" />
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:pb-0">
+          <SlidersHorizontal size={14} className="text-dark/30 mr-1 shrink-0" />
           {CATEGORIES.map((cat) => (
             <button
               key={cat}
               onClick={() => setFilterCat(cat)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap shrink-0 ${
                 filterCat === cat
                   ? "bg-primary text-white"
                   : "text-dark/60 hover:text-primary hover:bg-primary/5"
@@ -170,7 +170,7 @@ export default function MenuManagement() {
       </div>
 
       {/* Menu Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
         {filtered.map((item) => (
           <div
             key={item.id}
@@ -252,9 +252,9 @@ export default function MenuManagement() {
 
       {/* Add/Edit Modal */}
       {showModal && (
-        <div className="fixed inset-0 bg-dark/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl w-full max-w-md shadow-xl">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-beige-dark">
+        <div className="fixed inset-0 bg-dark/40 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white rounded-2xl w-full max-w-md max-h-[90vh] flex flex-col overflow-hidden shadow-xl">
+            <div className="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-beige-dark shrink-0">
               <h2 className="font-bold text-dark">
                 {editItem ? "Edit Menu" : "Tambah Menu Baru"}
               </h2>
@@ -265,7 +265,7 @@ export default function MenuManagement() {
                 <X size={16} />
               </button>
             </div>
-            <div className="px-6 py-5 space-y-4">
+            <div className="px-4 sm:px-6 py-4 sm:py-5 space-y-4 overflow-y-auto">
               <div>
                 <label className="text-xs font-semibold text-dark/60 mb-1.5 block">
                   URL Foto Menu (opsional)
@@ -351,7 +351,7 @@ export default function MenuManagement() {
                 </span>
               </div>
             </div>
-            <div className="px-6 pb-5 flex gap-3">
+            <div className="px-4 sm:px-6 pb-4 sm:pb-5 pt-2 shrink-0 flex gap-3">
               <button
                 onClick={() => setShowModal(false)}
                 className="flex-1 border border-beige-dark text-dark/60 font-semibold py-2.5 rounded-xl text-sm hover:bg-beige transition-colors"

@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { TrendingUp, ShoppingBag, Clock, Star } from "lucide-react";
+import { TrendingUp, ShoppingBag, Clock, Star, ChevronRight } from "lucide-react";
 import {
   ResponsiveContainer,
   LineChart,
@@ -147,11 +147,11 @@ export default function Dashboard({ onViewOrder }: Props) {
   const topItem = topMenus[0] || { name: summary?.top_menu_today || "-", sold: 0 };
 
   return (
-    <div className="h-full overflow-y-auto bg-beige px-6 py-6 space-y-6">
+    <div className="h-full overflow-y-auto bg-beige px-4 py-4 sm:px-6 sm:py-6 space-y-4 sm:space-y-6">
       {/* Page Title */}
       <div>
-        <h1 className="text-2xl font-bold text-dark font-serif">Dashboard</h1>
-        <p className="text-dark/50 text-sm mt-0.5">
+        <h1 className="text-xl sm:text-2xl font-bold text-dark font-serif">Dashboard</h1>
+        <p className="text-dark/50 text-xs sm:text-sm mt-0.5">
           {new Date().toLocaleDateString("id-ID", {
             weekday: "long",
             day: "numeric",
@@ -163,7 +163,7 @@ export default function Dashboard({ onViewOrder }: Props) {
       </div>
 
       {/* Summary Cards */}
-      <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
         {[
           {
             label: "Total Transaksi Hari Ini",
@@ -194,29 +194,29 @@ export default function Dashboard({ onViewOrder }: Props) {
             color: "bg-soft-green",
           },
         ].map((card, i) => (
-          <div key={i} className="bg-white rounded-2xl p-5 border border-beige-dark shadow-sm">
-            <div className="flex items-start justify-between mb-3">
-              <div className={`w-10 h-10 rounded-xl ${card.color} flex items-center justify-center`}>
-                <card.icon size={18} className="text-white" />
+          <div key={i} className="bg-white rounded-2xl p-3.5 sm:p-5 border border-beige-dark shadow-sm">
+            <div className="flex items-start justify-between mb-2.5 sm:mb-3">
+              <div className={`w-8 h-8 sm:w-10 sm:h-10 rounded-xl ${card.color} flex items-center justify-center`}>
+                <card.icon size={16} className="text-white" />
               </div>
             </div>
-            <p className="text-xl font-bold text-dark leading-tight">{card.value}</p>
-            <p className="text-xs text-dark/50 mt-0.5">{card.label}</p>
+            <p className="text-base sm:text-xl font-bold text-dark leading-tight break-words">{card.value}</p>
+            <p className="text-[11px] sm:text-xs text-dark/50 mt-0.5 leading-snug">{card.label}</p>
             <p className="text-[10px] text-dark/35 mt-0.5">{card.sub}</p>
           </div>
         ))}
       </div>
 
       {/* Charts Row */}
-      <div className="grid grid-cols-1 xl:grid-cols-5 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
         {/* Line Chart: Daily Revenue */}
-        <div className="xl:col-span-3 bg-white rounded-2xl border border-beige-dark p-5">
-          <div className="flex items-center justify-between mb-5">
+        <div className="lg:col-span-3 bg-white rounded-2xl border border-beige-dark p-4 sm:p-5">
+          <div className="flex items-center justify-between gap-2 mb-4 sm:mb-5">
             <div>
-              <h2 className="font-bold text-dark">Penjualan 7 Hari Terakhir</h2>
+              <h2 className="font-bold text-dark text-sm sm:text-base">Penjualan 7 Hari Terakhir</h2>
               <p className="text-xs text-dark/40 mt-0.5">Total pendapatan per hari</p>
             </div>
-            <span className="text-xs bg-primary/10 text-primary font-semibold px-3 py-1 rounded-full">
+            <span className="text-xs bg-primary/10 text-primary font-semibold px-3 py-1 rounded-full shrink-0">
               7 Hari
             </span>
           </div>
@@ -249,9 +249,9 @@ export default function Dashboard({ onViewOrder }: Props) {
         </div>
 
         {/* Bar Chart: Top Menu */}
-        <div className="xl:col-span-2 bg-white rounded-2xl border border-beige-dark p-5">
-          <div className="mb-5">
-            <h2 className="font-bold text-dark">Menu Terlaris</h2>
+        <div className="lg:col-span-2 bg-white rounded-2xl border border-beige-dark p-4 sm:p-5">
+          <div className="mb-4 sm:mb-5">
+            <h2 className="font-bold text-dark text-sm sm:text-base">Menu Terlaris</h2>
             <p className="text-xs text-dark/40 mt-0.5">Saung Pete Cina</p>
           </div>
           <ResponsiveContainer width="100%" height={180}>
@@ -285,13 +285,64 @@ export default function Dashboard({ onViewOrder }: Props) {
 
       {/* Recent Orders */}
       <div className="bg-white rounded-2xl border border-beige-dark overflow-hidden">
-        <div className="px-5 py-4 flex items-center justify-between border-b border-beige-dark">
+        <div className="px-4 sm:px-5 py-3.5 sm:py-4 flex items-center justify-between border-b border-beige-dark">
           <div>
-            <h2 className="font-bold text-dark">Pesanan Terkini</h2>
+            <h2 className="font-bold text-dark text-sm sm:text-base">Pesanan Terkini</h2>
             <p className="text-xs text-dark/40 mt-0.5">{orders.length} pesanan</p>
           </div>
         </div>
-        <div className="overflow-x-auto">
+
+        {/* Mobile Order Cards */}
+        <div className="md:hidden divide-y divide-beige-dark/60">
+          {orders.length === 0 ? (
+            <div className="p-8 text-center text-xs text-dark/40">Belum ada pesanan terkini</div>
+          ) : (
+            orders.map((order) => (
+              <div
+                key={order.id}
+                onClick={() => onViewOrder(order.id)}
+                className="p-4 hover:bg-beige/30 active:bg-beige/50 transition-colors cursor-pointer space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="font-bold text-dark text-sm truncate">{order.id}</span>
+                    <span className="text-xs font-semibold text-primary bg-primary/10 px-2 py-0.5 rounded-md shrink-0">
+                      Meja {order.table}
+                    </span>
+                  </div>
+                  <span
+                    className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full shrink-0 ${STATUS_COLORS[order.status]}`}
+                  >
+                    {STATUS_LABEL[order.status]}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-xs text-dark/60">
+                  <span>{order.time}</span>
+                  <span className="bg-beige text-dark/70 font-medium px-2 py-0.5 rounded-md">
+                    {order.paymentMethod}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between pt-1 border-t border-beige-dark/40">
+                  <span className="font-bold text-dark text-sm">{formatRp(order.total)}</span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onViewOrder(order.id);
+                    }}
+                    className="text-xs text-primary font-semibold inline-flex items-center gap-1"
+                  >
+                    Detail
+                    <ChevronRight size={13} />
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Desktop & Tablet Table */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="bg-beige/60 text-left">
@@ -314,7 +365,7 @@ export default function Dashboard({ onViewOrder }: Props) {
                   <td className="px-5 py-3.5 font-semibold text-dark whitespace-nowrap">
                     {order.id}
                   </td>
-                  <td className="px-5 py-3.5 text-dark/70">Meja {order.table}</td>
+                  <td className="px-5 py-3.5 text-dark/70 whitespace-nowrap">Meja {order.table}</td>
                   <td className="px-5 py-3.5 text-dark/50 whitespace-nowrap">{order.time}</td>
                   <td className="px-5 py-3.5 font-semibold text-dark whitespace-nowrap">
                     {formatRp(order.total)}
@@ -326,7 +377,7 @@ export default function Dashboard({ onViewOrder }: Props) {
                   </td>
                   <td className="px-5 py-3.5">
                     <span
-                      className={`text-xs font-semibold px-2.5 py-1 rounded-full ${STATUS_COLORS[order.status]}`}
+                      className={`text-xs font-semibold px-2.5 py-1 rounded-full whitespace-nowrap ${STATUS_COLORS[order.status]}`}
                     >
                       {STATUS_LABEL[order.status]}
                     </span>

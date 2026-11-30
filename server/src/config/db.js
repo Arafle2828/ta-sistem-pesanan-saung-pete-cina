@@ -44,6 +44,101 @@ export function generateQrToken(tableNumber) {
   return `spc-m${tableNumber}-${rand}`;
 }
 
+export const DEFAULT_RESTAURANT_SETTINGS = {
+  restaurant_name: "Saung Pete Cina",
+  tagline: "Masakan Nusantara & Sunda Autentik",
+  welcome_message: "Silakan pilih menu dan pesan langsung dari meja Anda",
+  address: "Jl. Raya Pete Cina No. 18, Bogor, Jawa Barat",
+  phone: "0812-8899-7766",
+  opening_hours: "Setiap Hari, 10:00 - 22:00 WIB",
+  receipt_footer: "Terima kasih telah berkunjung ke Saung Pete Cina!",
+  is_ordering_open: true,
+  session_duration_minutes: 15,
+  total_tables: 12,
+  allow_takeaway_qr: true,
+  strict_session_lock: true,
+  auto_release_table: true,
+  enable_cash: true,
+  enable_debit: true,
+  enable_qris: true,
+  qris_merchant_name: "SAUNG PETE CINA - QRIS",
+  qris_nmid: "ID102003004005",
+  tax_enabled: false,
+  tax_percent: 10,
+  service_charge_enabled: false,
+  service_charge_percent: 5,
+  sound_notification: true,
+  auto_refresh_seconds: 5,
+  admin_display_name: "Pemilik Saung",
+  admin_email: "admin@saungpetecina.com",
+  admin_role_label: "Admin Restoran",
+};
+
+export function normalizeSettingsRow(row = {}) {
+  const d = DEFAULT_RESTAURANT_SETTINGS;
+  return {
+    restaurant_name: row.restaurant_name ?? d.restaurant_name,
+    tagline: row.tagline ?? d.tagline,
+    welcome_message: row.welcome_message ?? d.welcome_message,
+    address: row.address ?? d.address,
+    phone: row.phone ?? d.phone,
+    opening_hours: row.opening_hours ?? d.opening_hours,
+    receipt_footer: row.receipt_footer ?? d.receipt_footer,
+    is_ordering_open:
+      row.is_ordering_open !== undefined ? Boolean(row.is_ordering_open) : d.is_ordering_open,
+    session_duration_minutes: Math.max(
+      1,
+      parseInt(row.session_duration_minutes ?? d.session_duration_minutes, 10) || 15
+    ),
+    total_tables: Math.max(1, parseInt(row.total_tables ?? d.total_tables, 10) || 12),
+    allow_takeaway_qr:
+      row.allow_takeaway_qr !== undefined ? Boolean(row.allow_takeaway_qr) : d.allow_takeaway_qr,
+    strict_session_lock:
+      row.strict_session_lock !== undefined
+        ? Boolean(row.strict_session_lock)
+        : d.strict_session_lock,
+    auto_release_table:
+      row.auto_release_table !== undefined ? Boolean(row.auto_release_table) : d.auto_release_table,
+    enable_cash: row.enable_cash !== undefined ? Boolean(row.enable_cash) : d.enable_cash,
+    enable_debit: row.enable_debit !== undefined ? Boolean(row.enable_debit) : d.enable_debit,
+    enable_qris: row.enable_qris !== undefined ? Boolean(row.enable_qris) : d.enable_qris,
+    qris_merchant_name: row.qris_merchant_name ?? d.qris_merchant_name,
+    qris_nmid: row.qris_nmid ?? d.qris_nmid,
+    tax_enabled: row.tax_enabled !== undefined ? Boolean(row.tax_enabled) : d.tax_enabled,
+    tax_percent: Math.max(0, parseFloat(row.tax_percent ?? d.tax_percent) || 0),
+    service_charge_enabled:
+      row.service_charge_enabled !== undefined
+        ? Boolean(row.service_charge_enabled)
+        : d.service_charge_enabled,
+    service_charge_percent: Math.max(
+      0,
+      parseFloat(row.service_charge_percent ?? d.service_charge_percent) || 0
+    ),
+    sound_notification:
+      row.sound_notification !== undefined ? Boolean(row.sound_notification) : d.sound_notification,
+    auto_refresh_seconds: Math.max(
+      2,
+      parseInt(row.auto_refresh_seconds ?? d.auto_refresh_seconds, 10) || 5
+    ),
+    admin_display_name: row.admin_display_name ?? d.admin_display_name,
+    admin_email: row.admin_email ?? d.admin_email,
+    admin_role_label: row.admin_role_label ?? d.admin_role_label,
+    updated_at: row.updated_at || new Date().toISOString(),
+  };
+}
+
+export async function getRestaurantSettings(clientOrPool = pool) {
+  try {
+    const res = await clientOrPool.query("SELECT * FROM restaurant_settings WHERE id = 1 LIMIT 1");
+    if (res.rows.length > 0) {
+      return normalizeSettingsRow(res.rows[0]);
+    }
+  } catch {
+    // Fallback to defaults if table does not exist yet
+  }
+  return normalizeSettingsRow(DEFAULT_RESTAURANT_SETTINGS);
+}
+
 export async function ensureTableQrSessionSchema() {
   try {
     await pool.query(`
@@ -55,23 +150,69 @@ export async function ensureTableQrSessionSchema() {
 
     await pool.query(`
       ALTER TABLE orders
-        ADD COLUMN IF NOT EXISTS session_token VARCHAR(64);
+        ADD COLUMN IF NOT EXISTS session_token VARCHAR(64),
+        ADD COLUMN IF NOT EXISTS subtotal_amount NUMERIC(12,2),
+        ADD COLUMN IF NOT EXISTS tax_amount NUMERIC(12,2) DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS service_amount NUMERIC(12,2) DEFAULT 0;
     `);
 
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS restaurant_settings (
+        id INTEGER PRIMARY KEY DEFAULT 1,
+        restaurant_name VARCHAR(120) NOT NULL DEFAULT 'Saung Pete Cina',
+        tagline VARCHAR(255) NOT NULL DEFAULT 'Masakan Nusantara & Sunda Autentik',
+        welcome_message VARCHAR(255) NOT NULL DEFAULT 'Silakan pilih menu dan pesan langsung dari meja Anda',
+        address TEXT NOT NULL DEFAULT 'Jl. Raya Pete Cina No. 18, Bogor, Jawa Barat',
+        phone VARCHAR(50) NOT NULL DEFAULT '0812-8899-7766',
+        opening_hours VARCHAR(120) NOT NULL DEFAULT 'Setiap Hari, 10:00 - 22:00 WIB',
+        receipt_footer TEXT NOT NULL DEFAULT 'Terima kasih telah berkunjung ke Saung Pete Cina!',
+        is_ordering_open BOOLEAN NOT NULL DEFAULT TRUE,
+        session_duration_minutes INTEGER NOT NULL DEFAULT 15,
+        total_tables INTEGER NOT NULL DEFAULT 12,
+        allow_takeaway_qr BOOLEAN NOT NULL DEFAULT TRUE,
+        strict_session_lock BOOLEAN NOT NULL DEFAULT TRUE,
+        auto_release_table BOOLEAN NOT NULL DEFAULT TRUE,
+        enable_cash BOOLEAN NOT NULL DEFAULT TRUE,
+        enable_debit BOOLEAN NOT NULL DEFAULT TRUE,
+        enable_qris BOOLEAN NOT NULL DEFAULT TRUE,
+        qris_merchant_name VARCHAR(120) NOT NULL DEFAULT 'SAUNG PETE CINA - QRIS',
+        qris_nmid VARCHAR(80) NOT NULL DEFAULT 'ID102003004005',
+        tax_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+        tax_percent NUMERIC(5,2) NOT NULL DEFAULT 10,
+        service_charge_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+        service_charge_percent NUMERIC(5,2) NOT NULL DEFAULT 5,
+        sound_notification BOOLEAN NOT NULL DEFAULT TRUE,
+        auto_refresh_seconds INTEGER NOT NULL DEFAULT 5,
+        admin_display_name VARCHAR(120) NOT NULL DEFAULT 'Pemilik Saung',
+        admin_email VARCHAR(120) NOT NULL DEFAULT 'admin@saungpetecina.com',
+        admin_role_label VARCHAR(80) NOT NULL DEFAULT 'Admin Restoran',
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
+
+    const countRes = await pool.query("SELECT COUNT(*)::int AS cnt FROM tables");
+    const currentTableCount = countRes.rows[0]?.cnt || 12;
+
+    await pool.query(
+      `INSERT INTO restaurant_settings (id, total_tables)
+       VALUES (1, $1)
+       ON CONFLICT (id) DO NOTHING`,
+      [Math.max(1, currentTableCount)]
+    );
+
     const tablesWithoutToken = await pool.query(
-      "SELECT id, table_number FROM tables WHERE qr_token IS NULL OR qr_code_url IS NULL OR qr_code_url NOT LIKE '/order?qr=%'"
+      "SELECT id, table_number FROM tables WHERE qr_token IS NULL OR qr_code_url IS NULL OR qr_code_url NOT LIKE '/order/%'"
     );
 
     for (const row of tablesWithoutToken.rows) {
       const token = generateQrToken(row.table_number);
-      const qrUrl = `/order?qr=${token}`;
       await pool.query(
-        "UPDATE tables SET qr_token = COALESCE(qr_token, $1), qr_code_url = '/order?qr=' || COALESCE(qr_token, $1) WHERE id = $2",
+        "UPDATE tables SET qr_token = COALESCE(qr_token, $1), qr_code_url = '/order/' || COALESCE(qr_token, $1) WHERE id = $2",
         [token, row.id]
       );
     }
-    console.log("🔒 Skema QR Token & Sesi Meja siap digunakan.");
+    console.log("🔒 Skema QR Token, Sesi Meja & Pengaturan Restoran siap digunakan.");
   } catch (err) {
-    console.warn("⚠️ Gagal menjalankan auto-migrasi skema sesi meja:", err.message);
+    console.warn("⚠️ Gagal menjalankan auto-migrasi skema sesi meja & pengaturan:", err.message);
   }
 }

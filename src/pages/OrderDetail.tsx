@@ -1,6 +1,14 @@
 import { useState, useEffect } from "react";
 import { ArrowLeft, Clock, CheckCircle2, ChefHat, Bell, Package, Printer } from "lucide-react";
-import { api, formatRp, mapDbOrderToUi, type Order, type PaymentMethod } from "../lib/api";
+import {
+  api,
+  formatRp,
+  getCachedSettings,
+  mapDbOrderToUi,
+  type Order,
+  type PaymentMethod,
+  type RestaurantSettings,
+} from "../lib/api";
 
 const STATUS_STEPS: {
   key: string;
@@ -48,9 +56,16 @@ export default function OrderDetail({ orderId, onBack }: Props) {
   const [order, setOrder] = useState<Order | null>(null);
   const [payMethod, setPayMethod] = useState<PaymentMethod>("QRIS");
   const [processingPay, setProcessingPay] = useState(false);
+  const [settings, setSettings] = useState<RestaurantSettings>(() => getCachedSettings());
 
   useEffect(() => {
     let active = true;
+    api
+      .getSettings()
+      .then((res) => {
+        if (active && res.settings) setSettings(res.settings);
+      })
+      .catch(() => {});
     api
       .getOrderDetail(orderId)
       .then((res) => {
@@ -68,15 +83,15 @@ export default function OrderDetail({ orderId, onBack }: Props) {
 
   if (!order) {
     return (
-      <div className="h-full overflow-y-auto bg-beige px-6 py-6 space-y-5">
+      <div className="h-full overflow-y-auto bg-beige px-4 py-4 sm:px-6 sm:py-6 space-y-4 sm:space-y-5">
         <div className="flex items-center gap-3">
           <button
             onClick={onBack}
-            className="w-9 h-9 rounded-xl border border-beige-dark bg-white flex items-center justify-center text-dark/50 hover:text-dark transition-colors"
+            className="w-9 h-9 rounded-xl border border-beige-dark bg-white flex items-center justify-center text-dark/50 hover:text-dark transition-colors shrink-0"
           >
             <ArrowLeft size={16} />
           </button>
-          <h1 className="text-xl font-bold text-dark font-serif">Detail Pesanan</h1>
+          <h1 className="text-lg sm:text-xl font-bold text-dark font-serif">Detail Pesanan</h1>
         </div>
         <div className="bg-white rounded-2xl border border-beige-dark p-10 text-center text-dark/40 text-sm">
           Memuat detail pesanan...
@@ -86,8 +101,31 @@ export default function OrderDetail({ orderId, onBack }: Props) {
   }
 
   const statusIndex = STATUS_INDEX[order.status] ?? 0;
-  const subtotal = order.items.reduce((a, i) => a + i.price * i.qty, 0);
-  const total = order.total || subtotal;
+  const itemsSubtotal = order.items.reduce((a, i) => a + i.price * i.qty, 0);
+  const subtotal = order.subtotal ?? itemsSubtotal;
+  const serviceAmount =
+    order.serviceAmount !== undefined
+      ? order.serviceAmount
+      : settings.service_charge_enabled
+      ? Math.round(subtotal * (Number(settings.service_charge_percent || 0) / 100))
+      : 0;
+  const taxAmount =
+    order.taxAmount !== undefined
+      ? order.taxAmount
+      : settings.tax_enabled
+      ? Math.round(subtotal * (Number(settings.tax_percent || 0) / 100))
+      : 0;
+  const total = order.total || subtotal + serviceAmount + taxAmount;
+
+  const enabledMethods = (
+    [
+      settings.enable_cash ? "Cash" : null,
+      settings.enable_debit ? "Debit" : null,
+      settings.enable_qris ? "QRIS" : null,
+    ].filter(Boolean) as PaymentMethod[]
+  );
+  const availablePayMethods: PaymentMethod[] =
+    enabledMethods.length > 0 ? enabledMethods : ["Cash", "Debit", "QRIS"];
 
   const handleCompletePayment = async () => {
     setProcessingPay(true);
@@ -115,44 +153,46 @@ export default function OrderDetail({ orderId, onBack }: Props) {
   };
 
   return (
-    <div className="h-full overflow-y-auto bg-beige px-6 py-6 space-y-5">
+    <div className="h-full overflow-y-auto bg-beige px-4 py-4 sm:px-6 sm:py-6 space-y-4 sm:space-y-5">
       {/* Header */}
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2.5 sm:gap-3">
         <button
           onClick={onBack}
-          className="w-9 h-9 rounded-xl border border-beige-dark bg-white flex items-center justify-center text-dark/50 hover:text-dark transition-colors"
+          className="w-9 h-9 rounded-xl border border-beige-dark bg-white flex items-center justify-center text-dark/50 hover:text-dark transition-colors shrink-0"
         >
           <ArrowLeft size={16} />
         </button>
-        <div className="flex-1">
-          <h1 className="text-xl font-bold text-dark font-serif">Detail Pesanan</h1>
-          <p className="text-dark/40 text-xs mt-0.5">{order.id}</p>
+        <div className="flex-1 min-w-0">
+          <h1 className="text-lg sm:text-xl font-bold text-dark font-serif truncate">
+            Detail Pesanan
+          </h1>
+          <p className="text-dark/40 text-xs mt-0.5 truncate">{order.id}</p>
         </div>
         <button
           onClick={() => window.print()}
-          className="flex items-center gap-1.5 border border-beige-dark bg-white text-dark/60 text-sm font-medium px-3 py-2 rounded-xl hover:bg-beige transition-colors"
+          className="flex items-center gap-1.5 border border-beige-dark bg-white text-dark/60 text-xs sm:text-sm font-medium px-3 py-2 rounded-xl hover:bg-beige transition-colors shrink-0"
         >
           <Printer size={14} />
-          Cetak Struk
+          <span>Cetak Struk</span>
         </button>
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-5 gap-5">
+      <div className="grid grid-cols-1 lg:grid-cols-5 gap-4 sm:gap-5">
         {/* Left: Order Info */}
-        <div className="xl:col-span-3 space-y-4">
+        <div className="lg:col-span-3 space-y-4">
           {/* Order Header Card */}
-          <div className="bg-white rounded-2xl border border-beige-dark p-5">
-            <div className="flex items-start justify-between mb-4">
+          <div className="bg-white rounded-2xl border border-beige-dark p-4 sm:p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
               <div>
-                <div className="flex items-center gap-2 mb-1">
-                  <span className="font-bold text-dark text-lg">{order.id}</span>
+                <div className="flex flex-wrap items-center gap-2 mb-1.5">
+                  <span className="font-bold text-dark text-base sm:text-lg">{order.id}</span>
                   <span
                     className={`text-xs font-bold px-2.5 py-1 rounded-full ${STATUS_BADGE[order.status]}`}
                   >
                     {STATUS_LABEL[order.status]}
                   </span>
                 </div>
-                <div className="flex items-center gap-4 text-sm text-dark/50">
+                <div className="flex flex-wrap items-center gap-3 sm:gap-4 text-xs sm:text-sm text-dark/50">
                   <span className="flex items-center gap-1.5">
                     <div className="w-5 h-5 rounded-md bg-primary/10 flex items-center justify-center">
                       <span className="text-[9px] font-bold text-primary">M</span>
@@ -165,9 +205,9 @@ export default function OrderDetail({ orderId, onBack }: Props) {
                   </span>
                 </div>
               </div>
-              <div className="text-right">
+              <div className="text-left sm:text-right">
                 <p className="text-xs text-dark/40 font-medium">Pembayaran</p>
-                <span className="text-sm font-bold bg-beige text-dark/70 px-3 py-1 rounded-lg mt-1 inline-block">
+                <span className="text-xs sm:text-sm font-bold bg-beige text-dark/70 px-3 py-1 rounded-lg mt-1 inline-block">
                   {order.paymentMethod}
                 </span>
               </div>
@@ -183,7 +223,7 @@ export default function OrderDetail({ orderId, onBack }: Props) {
                   <div className="w-8 h-8 rounded-xl bg-primary/10 flex items-center justify-center shrink-0">
                     <span className="text-xs font-bold text-primary">{item.qty}×</span>
                   </div>
-                  <div className="flex-1">
+                  <div className="flex-1 min-w-0">
                     <p className="text-sm font-semibold text-dark">{item.name}</p>
                     {item.notes && (
                       <p className="text-xs text-gold font-medium mt-0.5">
@@ -205,6 +245,22 @@ export default function OrderDetail({ orderId, onBack }: Props) {
                 <span className="text-dark/60">Subtotal</span>
                 <span className="font-medium text-dark">{formatRp(subtotal)}</span>
               </div>
+              {serviceAmount > 0 && (
+                <div className="flex justify-between text-sm">
+                  <span className="text-dark/60">
+                    Biaya Layanan ({settings.service_charge_percent}%)
+                  </span>
+                  <span className="font-medium text-dark">{formatRp(serviceAmount)}</span>
+                </div>
+              )}
+              {taxAmount > 0 && (
+                <div className="flex justify-between text-sm">
+                  <span className="text-dark/60">
+                    Pajak PB1 / PPN ({settings.tax_percent}%)
+                  </span>
+                  <span className="font-medium text-dark">{formatRp(taxAmount)}</span>
+                </div>
+              )}
               <div className="flex justify-between text-base font-bold text-dark border-t border-beige-dark pt-2 mt-1">
                 <span>Total Bayar</span>
                 <span className="text-primary text-lg">{formatRp(total)}</span>
@@ -212,13 +268,13 @@ export default function OrderDetail({ orderId, onBack }: Props) {
             </div>
 
             {order.status !== "done" && (
-              <div className="border-t border-beige-dark mt-4 pt-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="border-t border-beige-dark mt-4 pt-4 flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
-                  {(["Cash", "Debit", "QRIS"] as PaymentMethod[]).map((m) => (
+                  {availablePayMethods.map((m) => (
                     <button
                       key={m}
                       onClick={() => setPayMethod(m)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
+                      className={`flex-1 sm:flex-initial px-3 py-2 sm:py-1.5 rounded-lg text-xs font-semibold border transition-all ${
                         payMethod === m
                           ? "bg-primary text-white border-primary"
                           : "border-beige-dark text-dark/60 hover:border-primary"
@@ -231,7 +287,7 @@ export default function OrderDetail({ orderId, onBack }: Props) {
                 <button
                   onClick={handleCompletePayment}
                   disabled={processingPay}
-                  className="bg-success text-white text-xs font-bold px-4 py-2.5 rounded-xl hover:bg-success/90 transition-colors disabled:opacity-50"
+                  className="w-full sm:w-auto bg-success text-white text-xs font-bold px-4 py-2.5 rounded-xl hover:bg-success/90 transition-colors disabled:opacity-50"
                 >
                   {processingPay ? "Memproses..." : "Konfirmasi Pembayaran & Selesai"}
                 </button>
@@ -241,8 +297,8 @@ export default function OrderDetail({ orderId, onBack }: Props) {
         </div>
 
         {/* Right: Status Timeline */}
-        <div className="xl:col-span-2">
-          <div className="bg-white rounded-2xl border border-beige-dark p-5">
+        <div className="lg:col-span-2">
+          <div className="bg-white rounded-2xl border border-beige-dark p-4 sm:p-5">
             <h3 className="font-bold text-dark mb-5">Timeline Status</h3>
             <div className="space-y-1">
               {STATUS_STEPS.map((s, i) => {
@@ -314,6 +370,11 @@ export default function OrderDetail({ orderId, onBack }: Props) {
                 <span className="font-semibold text-dark">{r.value}</span>
               </div>
             ))}
+            {settings.receipt_footer && (
+              <p className="text-xs text-dark/50 italic border-t border-primary/15 pt-2.5 mt-2">
+                &ldquo;{settings.receipt_footer}&rdquo;
+              </p>
+            )}
           </div>
         </div>
       </div>

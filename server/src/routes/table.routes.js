@@ -1,11 +1,9 @@
 import express from "express";
 import crypto from "node:crypto";
-import { query, pool, generateQrToken } from "../config/db.js";
+import { query, pool, generateQrToken, getRestaurantSettings } from "../config/db.js";
 import { authenticate, requireRole } from "../middleware/auth.js";
 
 const router = express.Router();
-
-const SESSION_DURATION_MINUTES = 15;
 
 // Helper untuk membersihkan sesi meja yang sudah kedaluwarsa dan tidak punya pesanan aktif
 async function cleanupExpiredTableSessions(clientOrPool = pool) {
@@ -66,6 +64,8 @@ router.post("/session/init", async (req, res) => {
 
     await client.query("BEGIN");
     await cleanupExpiredTableSessions(client);
+    const settings = await getRestaurantSettings(client);
+    const sessionDurationMinutes = settings.session_duration_minutes || 15;
 
     let tableRes;
     if (qr_token) {
@@ -89,7 +89,7 @@ router.post("/session/init", async (req, res) => {
           `INSERT INTO tables (table_number, qr_token, qr_code_url, status)
            VALUES ($1, $2, $3, 'available')
            RETURNING *`,
-          [tableNum, newQrToken, `/order?qr=${newQrToken}`]
+          [tableNum, newQrToken, `/order/${newQrToken}`]
         );
       }
     }
@@ -109,7 +109,7 @@ router.post("/session/init", async (req, res) => {
       const generatedQr = generateQrToken(table.table_number);
       const updatedQr = await client.query(
         "UPDATE tables SET qr_token = $1, qr_code_url = $2 WHERE id = $3 RETURNING *",
-        [generatedQr, `/order?qr=${generatedQr}`, table.id]
+        [generatedQr, `/order/${generatedQr}`, table.id]
       );
       table = updatedQr.rows[0];
     }
@@ -127,14 +127,17 @@ router.post("/session/init", async (req, res) => {
     const expiresAt = table.session_expires_at ? new Date(table.session_expires_at) : null;
     const isTimerActive = Boolean(expiresAt && expiresAt > now);
     const hasActiveOrders = activeOrders.length > 0;
-    const isSessionLocked = Boolean(table.active_session_token) && (isTimerActive || hasActiveOrders);
+    const isSessionLocked =
+      Boolean(settings.strict_session_lock) &&
+      Boolean(table.active_session_token) &&
+      (isTimerActive || hasActiveOrders);
 
     let isOwner = false;
     let lockedByOther = false;
     let sessionTokenToReturn = null;
 
     if (!isSessionLocked) {
-      // Meja kosong / sesi sebelumnya sudah habis tanpa pesanan -> Buat sesi baru 15 menit
+      // Meja kosong / sesi sebelumnya sudah habis tanpa pesanan -> Buat sesi baru
       const newSessionToken = crypto.randomBytes(16).toString("hex");
       const updateRes = await client.query(
         `UPDATE tables
@@ -143,7 +146,7 @@ router.post("/session/init", async (req, res) => {
              status = 'occupied'
          WHERE id = $3
          RETURNING *`,
-        [newSessionToken, String(SESSION_DURATION_MINUTES), table.id]
+        [newSessionToken, String(sessionDurationMinutes), table.id]
       );
       table = updateRes.rows[0];
       isOwner = true;
@@ -153,7 +156,7 @@ router.post("/session/init", async (req, res) => {
       isOwner = true;
       sessionTokenToReturn = table.active_session_token;
 
-      // Jika pemegang sesi ingin tambah pesanan baru (renew) atau timer 15 menit sebelumnya habis tapi pesanan masih aktif
+      // Jika pemegang sesi ingin tambah pesanan baru (renew) atau timer sebelumnya habis tapi pesanan masih aktif
       if (renew || (!isTimerActive && hasActiveOrders)) {
         const updateRes = await client.query(
           `UPDATE tables
@@ -161,7 +164,7 @@ router.post("/session/init", async (req, res) => {
                status = 'occupied'
            WHERE id = $2
            RETURNING *`,
-          [String(SESSION_DURATION_MINUTES), table.id]
+          [String(sessionDurationMinutes), table.id]
         );
         table = updateRes.rows[0];
       }
@@ -191,7 +194,7 @@ router.post("/session/init", async (req, res) => {
       locked_by_other: lockedByOther,
       session_token: sessionTokenToReturn,
       session_expires_at: table.session_expires_at,
-      max_duration_minutes: SESSION_DURATION_MINUTES,
+      max_duration_minutes: sessionDurationMinutes,
       table: {
         id: table.id,
         table_number: table.table_number,
@@ -269,7 +272,7 @@ router.post("/", authenticate, requireRole("admin"), async (req, res) => {
 
     const num = parseInt(table_number, 10);
     const qrToken = generateQrToken(num);
-    const qrUrl = `/order?qr=${qrToken}`;
+    const qrUrl = `/order/${qrToken}`;
     const result = await query(
       `INSERT INTO tables (table_number, qr_token, qr_code_url, status)
        VALUES ($1, $2, $3, 'available')
@@ -301,7 +304,7 @@ router.post("/:id/regenerate-qr", async (req, res) => {
 
     const table = findRes.rows[0];
     const newQrToken = generateQrToken(table.table_number);
-    const newQrUrl = `/order?qr=${newQrToken}`;
+    const newQrUrl = `/order/${newQrToken}`;
 
     const updateRes = await query(
       `UPDATE tables
@@ -329,7 +332,7 @@ router.post("/regenerate-all-qr", async (req, res) => {
     const updated = [];
     for (const row of allTables.rows) {
       const newToken = generateQrToken(row.table_number);
-      const newUrl = `/order?qr=${newToken}`;
+      const newUrl = `/order/${newToken}`;
       const r = await query(
         "UPDATE tables SET qr_token = $1, qr_code_url = $2 WHERE id = $3 RETURNING *",
         [newToken, newUrl, row.id]

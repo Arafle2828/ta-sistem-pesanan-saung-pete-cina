@@ -50,10 +50,97 @@ export interface Order {
   time: string;
   items: OrderItem[];
   status: OrderStatus;
+  subtotal?: number;
+  taxAmount?: number;
+  serviceAmount?: number;
   total: number;
   paymentMethod: PaymentMethod;
   paymentStatus?: "paid" | "pending";
   createdAt: string;
+}
+
+export interface RestaurantSettings {
+  restaurant_name: string;
+  tagline: string;
+  welcome_message: string;
+  address: string;
+  phone: string;
+  opening_hours: string;
+  receipt_footer: string;
+  is_ordering_open: boolean;
+  session_duration_minutes: number;
+  total_tables: number;
+  allow_takeaway_qr: boolean;
+  strict_session_lock: boolean;
+  auto_release_table: boolean;
+  enable_cash: boolean;
+  enable_debit: boolean;
+  enable_qris: boolean;
+  qris_merchant_name: string;
+  qris_nmid: string;
+  tax_enabled: boolean;
+  tax_percent: number;
+  service_charge_enabled: boolean;
+  service_charge_percent: number;
+  sound_notification: boolean;
+  auto_refresh_seconds: number;
+  admin_display_name: string;
+  admin_email: string;
+  admin_role_label: string;
+  updated_at?: string;
+}
+
+export const DEFAULT_RESTAURANT_SETTINGS: RestaurantSettings = {
+  restaurant_name: "Saung Pete Cina",
+  tagline: "Masakan Nusantara & Sunda Autentik",
+  welcome_message: "Silakan pilih menu dan pesan langsung dari meja Anda",
+  address: "Jl. Raya Pete Cina No. 18, Bogor, Jawa Barat",
+  phone: "0812-8899-7766",
+  opening_hours: "Setiap Hari, 10:00 - 22:00 WIB",
+  receipt_footer: "Terima kasih telah berkunjung ke Saung Pete Cina!",
+  is_ordering_open: true,
+  session_duration_minutes: 15,
+  total_tables: 12,
+  allow_takeaway_qr: true,
+  strict_session_lock: true,
+  auto_release_table: true,
+  enable_cash: true,
+  enable_debit: true,
+  enable_qris: true,
+  qris_merchant_name: "SAUNG PETE CINA - QRIS",
+  qris_nmid: "ID102003004005",
+  tax_enabled: false,
+  tax_percent: 10,
+  service_charge_enabled: false,
+  service_charge_percent: 5,
+  sound_notification: true,
+  auto_refresh_seconds: 5,
+  admin_display_name: "Pemilik Saung",
+  admin_email: "admin@saungpetecina.com",
+  admin_role_label: "Admin Restoran",
+};
+
+const LOCAL_SETTINGS_KEY = "spc_restaurant_settings";
+
+export function getCachedSettings(): RestaurantSettings {
+  try {
+    const raw = localStorage.getItem(LOCAL_SETTINGS_KEY);
+    if (raw) {
+      return { ...DEFAULT_RESTAURANT_SETTINGS, ...JSON.parse(raw) };
+    }
+  } catch {
+    // ignore
+  }
+  return { ...DEFAULT_RESTAURANT_SETTINGS };
+}
+
+export function setCachedSettings(settings: RestaurantSettings) {
+  try {
+    localStorage.setItem(LOCAL_SETTINGS_KEY, JSON.stringify(settings));
+    window.dispatchEvent(new CustomEvent("spc-settings-updated", { detail: settings }));
+  } catch {
+    // ignore
+  }
 }
 
 export interface TableInfo {
@@ -148,6 +235,16 @@ export function mapDbOrderToUi(row: any): Order {
       notes: it.item_notes || it.notes || undefined,
     })),
     status: normalizeStatus(row.status),
+    subtotal:
+      row.subtotal_amount !== undefined && row.subtotal_amount !== null
+        ? Number(row.subtotal_amount)
+        : undefined,
+    taxAmount:
+      row.tax_amount !== undefined && row.tax_amount !== null ? Number(row.tax_amount) : undefined,
+    serviceAmount:
+      row.service_amount !== undefined && row.service_amount !== null
+        ? Number(row.service_amount)
+        : undefined,
     total: Number(row.total_amount ?? row.total ?? 0),
     paymentMethod: normalizePaymentMethod(row.payment_method || row.paymentMethod),
     paymentStatus: row.payment_status === "paid" ? "paid" : "pending",
@@ -246,7 +343,7 @@ export const api = {
         id: String(t.id),
         table_number: Number(t.table_number),
         qr_token: String(t.qr_token || `spc-m${t.table_number}`),
-        qr_code_url: t.qr_code_url || `/order?qr=${t.qr_token || `spc-m${t.table_number}`}`,
+        qr_code_url: t.qr_code_url || `/order/${t.qr_token || `spc-m${t.table_number}`}`,
         status: t.status === "occupied" ? "occupied" : "available",
         session_expires_at: t.session_expires_at || null,
         has_active_session: Boolean(t.has_active_session),
@@ -395,5 +492,102 @@ export const api = {
     if (endDate) params.append("end_date", endDate);
     const queryStr = params.toString() ? `?${params.toString()}` : "";
     return request<{ success: boolean; transactions: any[] }>(`/reports/transactions${queryStr}`);
+  },
+
+  // Settings
+  async getSettings(): Promise<{ success: boolean; settings: RestaurantSettings }> {
+    try {
+      const res = await request<{ success: boolean; settings: Partial<RestaurantSettings> }>(
+        "/settings"
+      );
+      const merged: RestaurantSettings = {
+        ...DEFAULT_RESTAURANT_SETTINGS,
+        ...(res.settings || {}),
+      };
+      setCachedSettings(merged);
+      return { success: true, settings: merged };
+    } catch {
+      return { success: true, settings: getCachedSettings() };
+    }
+  },
+
+  async updateSettings(
+    payload: Partial<RestaurantSettings>
+  ): Promise<{ success: boolean; message: string; settings: RestaurantSettings }> {
+    const mergedLocal: RestaurantSettings = {
+      ...getCachedSettings(),
+      ...payload,
+      updated_at: new Date().toISOString(),
+    };
+    try {
+      const res = await request<{
+        success: boolean;
+        message: string;
+        settings: Partial<RestaurantSettings>;
+      }>("/settings", {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      });
+      const saved: RestaurantSettings = {
+        ...DEFAULT_RESTAURANT_SETTINGS,
+        ...(res.settings || mergedLocal),
+      };
+      setCachedSettings(saved);
+      return {
+        success: true,
+        message: res.message || "Pengaturan berhasil disimpan.",
+        settings: saved,
+      };
+    } catch {
+      setCachedSettings(mergedLocal);
+      return {
+        success: true,
+        message: "Pengaturan berhasil disimpan (mode penyimpanan lokal).",
+        settings: mergedLocal,
+      };
+    }
+  },
+
+  async resetSettings(): Promise<{
+    success: boolean;
+    message: string;
+    settings: RestaurantSettings;
+  }> {
+    try {
+      const res = await request<{
+        success: boolean;
+        message: string;
+        settings: Partial<RestaurantSettings>;
+      }>("/settings/reset", {
+        method: "POST",
+      });
+      const reset: RestaurantSettings = {
+        ...DEFAULT_RESTAURANT_SETTINGS,
+        ...(res.settings || {}),
+      };
+      setCachedSettings(reset);
+      return {
+        success: true,
+        message: res.message || "Pengaturan berhasil dikembalikan ke bawaan.",
+        settings: reset,
+      };
+    } catch {
+      setCachedSettings(DEFAULT_RESTAURANT_SETTINGS);
+      return {
+        success: true,
+        message: "Pengaturan berhasil dikembalikan ke pengaturan awal.",
+        settings: { ...DEFAULT_RESTAURANT_SETTINGS },
+      };
+    }
+  },
+
+  async changeAdminPassword(payload: {
+    current_password?: string;
+    new_password: string;
+  }): Promise<{ success: boolean; message: string }> {
+    return request<{ success: boolean; message: string }>("/settings/change-password", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
   },
 };

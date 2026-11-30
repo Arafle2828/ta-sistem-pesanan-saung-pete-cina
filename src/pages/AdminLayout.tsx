@@ -16,12 +16,23 @@ import {
   Copy,
   Check,
   Timer,
+  Menu,
+  X,
 } from "lucide-react";
 import Dashboard from "./Dashboard";
 import SalesReport from "./SalesReport";
 import MenuManagement from "./MenuManagement";
 import OrderDetail from "./OrderDetail";
-import { api, formatRp, mapDbOrderToUi, type Order, type TableInfo } from "../lib/api";
+import SettingsPage from "./SettingsPage";
+import {
+  api,
+  formatRp,
+  getCachedSettings,
+  mapDbOrderToUi,
+  type Order,
+  type RestaurantSettings,
+  type TableInfo,
+} from "../lib/api";
 
 type AdminPage =
   | "dashboard"
@@ -83,13 +94,65 @@ function OrdersPage({ onViewOrder }: { onViewOrder: (id: string) => void }) {
   }, []);
 
   return (
-    <div className="h-full overflow-y-auto bg-beige px-6 py-6 space-y-5">
+    <div className="h-full overflow-y-auto bg-beige px-4 py-4 sm:px-6 sm:py-6 space-y-4 sm:space-y-5">
       <div>
-        <h1 className="text-2xl font-bold text-dark font-serif">Pesanan</h1>
-        <p className="text-dark/50 text-sm mt-0.5">{orderList.length} pesanan tercatat</p>
+        <h1 className="text-xl sm:text-2xl font-bold text-dark font-serif">Pesanan</h1>
+        <p className="text-dark/50 text-xs sm:text-sm mt-0.5">{orderList.length} pesanan tercatat</p>
       </div>
       <div className="bg-white rounded-2xl border border-beige-dark overflow-hidden">
-        <div className="overflow-x-auto">
+        {/* Mobile Card View */}
+        <div className="md:hidden divide-y divide-beige-dark/60">
+          {orderList.length === 0 ? (
+            <div className="p-8 text-center text-xs text-dark/40">Belum ada pesanan tercatat</div>
+          ) : (
+            orderList.map((order: Order) => (
+              <div
+                key={order.id}
+                onClick={() => onViewOrder(order.id)}
+                className="p-4 hover:bg-beige/30 active:bg-beige/50 transition-colors cursor-pointer space-y-2.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="font-bold text-dark text-sm truncate">{order.id}</span>
+                    <span className="text-xs font-semibold text-primary bg-primary/10 px-2 py-0.5 rounded-md shrink-0">
+                      Meja {order.table}
+                    </span>
+                  </div>
+                  <span
+                    className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full shrink-0 ${STATUS_COLORS[order.status]}`}
+                  >
+                    {STATUS_LABEL[order.status]}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-xs text-dark/60">
+                  <span>
+                    {order.time} · {order.items.reduce((a, i) => a + i.qty, 0)} item
+                  </span>
+                  <span className="bg-beige text-dark/70 font-medium px-2 py-0.5 rounded-md">
+                    {order.paymentMethod}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between pt-1 border-t border-beige-dark/40">
+                  <span className="font-bold text-dark text-sm">{formatRp(order.total)}</span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onViewOrder(order.id);
+                    }}
+                    className="text-xs text-primary font-semibold inline-flex items-center gap-1"
+                  >
+                    Lihat Detail
+                    <ChevronRight size={13} />
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Desktop & Tablet Table View */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="bg-beige/60">
@@ -114,9 +177,9 @@ function OrdersPage({ onViewOrder }: { onViewOrder: (id: string) => void }) {
                   <td className="px-5 py-3.5 font-semibold text-dark whitespace-nowrap">
                     {order.id}
                   </td>
-                  <td className="px-5 py-3.5 text-dark/70">Meja {order.table}</td>
-                  <td className="px-5 py-3.5 text-dark/50">{order.time}</td>
-                  <td className="px-5 py-3.5 text-dark/60">
+                  <td className="px-5 py-3.5 text-dark/70 whitespace-nowrap">Meja {order.table}</td>
+                  <td className="px-5 py-3.5 text-dark/50 whitespace-nowrap">{order.time}</td>
+                  <td className="px-5 py-3.5 text-dark/60 whitespace-nowrap">
                     {order.items.reduce((a, i) => a + i.qty, 0)} item
                   </td>
                   <td className="px-5 py-3.5 font-semibold text-dark whitespace-nowrap">
@@ -129,7 +192,7 @@ function OrdersPage({ onViewOrder }: { onViewOrder: (id: string) => void }) {
                   </td>
                   <td className="px-5 py-3.5">
                     <span
-                      className={`text-xs font-semibold px-2.5 py-1 rounded-full ${STATUS_COLORS[order.status]}`}
+                      className={`text-xs font-semibold px-2.5 py-1 rounded-full whitespace-nowrap ${STATUS_COLORS[order.status]}`}
                     >
                       {STATUS_LABEL[order.status]}
                     </span>
@@ -165,38 +228,40 @@ function CategoriesPage() {
   }, []);
 
   return (
-    <div className="h-full overflow-y-auto bg-beige px-6 py-6 space-y-5">
+    <div className="h-full overflow-y-auto bg-beige px-4 py-4 sm:px-6 sm:py-6 space-y-4 sm:space-y-5">
       <div>
-        <h1 className="text-2xl font-bold text-dark font-serif">Kategori Menu</h1>
-        <p className="text-dark/50 text-sm mt-0.5">{cats.length} kategori terdaftar di database</p>
+        <h1 className="text-xl sm:text-2xl font-bold text-dark font-serif">Kategori Menu</h1>
+        <p className="text-dark/50 text-xs sm:text-sm mt-0.5">{cats.length} kategori terdaftar di database</p>
       </div>
       <div className="bg-white rounded-2xl border border-beige-dark overflow-hidden">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="bg-beige/60 text-left">
-              {["Urutan", "Nama Kategori", "Slug"].map((h) => (
-                <th key={h} className="px-5 py-3 text-xs font-semibold text-dark/40 uppercase tracking-wide">
-                  {h}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {cats.map((c) => (
-              <tr key={c.id} className="border-t border-beige-dark/50">
-                <td className="px-5 py-3.5 font-semibold text-dark">{c.sort_order}</td>
-                <td className="px-5 py-3.5 font-semibold text-primary">{c.name}</td>
-                <td className="px-5 py-3.5 text-dark/60 font-mono text-xs">{c.slug}</td>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="bg-beige/60 text-left">
+                {["Urutan", "Nama Kategori", "Slug"].map((h) => (
+                  <th key={h} className="px-4 sm:px-5 py-3 text-xs font-semibold text-dark/40 uppercase tracking-wide whitespace-nowrap">
+                    {h}
+                  </th>
+                ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {cats.map((c) => (
+                <tr key={c.id} className="border-t border-beige-dark/50">
+                  <td className="px-4 sm:px-5 py-3.5 font-semibold text-dark">{c.sort_order}</td>
+                  <td className="px-4 sm:px-5 py-3.5 font-semibold text-primary">{c.name}</td>
+                  <td className="px-4 sm:px-5 py-3.5 text-dark/60 font-mono text-xs">{c.slug}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );
 }
 
-function TablesQrPage() {
+function TablesQrPage({ settings }: { settings: RestaurantSettings }) {
   const [tables, setTables] = useState<TableInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | number | null>(null);
@@ -219,13 +284,14 @@ function TablesQrPage() {
 
   useEffect(() => {
     loadTables();
-    const pollIv = setInterval(loadTables, 4000);
+    const refreshMs = Math.max(2000, (settings.auto_refresh_seconds || 4) * 1000);
+    const pollIv = setInterval(loadTables, refreshMs);
     const clockIv = setInterval(() => setNowMs(Date.now()), 1000);
     return () => {
       clearInterval(pollIv);
       clearInterval(clockIv);
     };
-  }, [loadTables]);
+  }, [loadTables, settings.auto_refresh_seconds]);
 
   const handleRegenerateQr = async (tableNumber: number) => {
     setBusyId(`qr-${tableNumber}`);
@@ -283,20 +349,21 @@ function TablesQrPage() {
   ).length;
 
   return (
-    <div className="h-full overflow-y-auto bg-beige px-6 py-6 space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="h-full overflow-y-auto bg-beige px-4 py-4 sm:px-6 sm:py-6 space-y-4 sm:space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-dark font-serif">
+          <h1 className="text-xl sm:text-2xl font-bold text-dark font-serif">
             Manajemen Meja, Token QR Acak & Sesi Pemesanan
           </h1>
-          <p className="text-dark/50 text-sm mt-0.5">
-            Setiap meja memiliki kode QR unik acak & batas waktu sesi 15 menit untuk mencegah tabrakan pesanan antar meja
+          <p className="text-dark/50 text-xs sm:text-sm mt-0.5">
+            Setiap meja memiliki kode QR unik acak & batas waktu sesi{" "}
+            {settings.session_duration_minutes} menit untuk mencegah tabrakan pesanan antar meja
           </p>
         </div>
         <button
           onClick={handleRegenerateAll}
           disabled={busyId === "all"}
-          className="inline-flex items-center gap-2 bg-primary text-white text-xs font-semibold px-4 py-2.5 rounded-xl hover:bg-primary-deep transition-colors shadow-sm disabled:opacity-50"
+          className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-primary text-white text-xs font-semibold px-4 py-2.5 rounded-xl hover:bg-primary-deep transition-colors shadow-sm disabled:opacity-50"
         >
           <RefreshCw size={14} className={busyId === "all" ? "animate-spin" : ""} />
           Acak Ulang Semua QR Meja
@@ -304,27 +371,33 @@ function TablesQrPage() {
       </div>
 
       {/* Ringkasan Status Meja */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white rounded-2xl border border-beige-dark p-4">
-          <p className="text-xs text-dark/40 font-semibold uppercase">Total Meja</p>
-          <p className="text-2xl font-bold text-dark mt-1">{tables.length} Meja</p>
+      <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
+        <div className="bg-white rounded-2xl border border-beige-dark p-3 sm:p-4">
+          <p className="text-[10px] sm:text-xs text-dark/40 font-semibold uppercase truncate">
+            Total Meja
+          </p>
+          <p className="text-base sm:text-2xl font-bold text-dark mt-1">{tables.length} Meja</p>
         </div>
-        <div className="bg-white rounded-2xl border border-beige-dark p-4">
-          <p className="text-xs text-dark/40 font-semibold uppercase">Meja Tersedia</p>
-          <p className="text-2xl font-bold text-success mt-1">
+        <div className="bg-white rounded-2xl border border-beige-dark p-3 sm:p-4">
+          <p className="text-[10px] sm:text-xs text-dark/40 font-semibold uppercase truncate">
+            Tersedia
+          </p>
+          <p className="text-base sm:text-2xl font-bold text-success mt-1">
             {Math.max(0, tables.length - occupiedCount)} Meja
           </p>
         </div>
-        <div className="bg-white rounded-2xl border border-beige-dark p-4">
-          <p className="text-xs text-dark/40 font-semibold uppercase">Meja Terkunci / Aktif</p>
-          <p className="text-2xl font-bold text-wood mt-1">{occupiedCount} Meja</p>
+        <div className="bg-white rounded-2xl border border-beige-dark p-3 sm:p-4">
+          <p className="text-[10px] sm:text-xs text-dark/40 font-semibold uppercase truncate">
+            Terkunci / Aktif
+          </p>
+          <p className="text-base sm:text-2xl font-bold text-wood mt-1">{occupiedCount} Meja</p>
         </div>
       </div>
 
       {message && (
-        <div className="bg-primary/10 border border-primary/20 text-primary text-xs font-semibold px-4 py-3 rounded-xl flex items-center justify-between">
+        <div className="bg-primary/10 border border-primary/20 text-primary text-xs font-semibold px-4 py-3 rounded-xl flex items-center justify-between gap-2">
           <span>{message}</span>
-          <button onClick={() => setMessage(null)} className="text-primary/60 hover:text-primary">
+          <button onClick={() => setMessage(null)} className="text-primary/60 hover:text-primary shrink-0">
             ✕
           </button>
         </div>
@@ -335,10 +408,10 @@ function TablesQrPage() {
           Memuat daftar meja & QR Code...
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 sm:gap-4">
           {tables.map((t) => {
             const origin = typeof window !== "undefined" ? window.location.origin : "http://localhost:8443";
-            const qrPath = `/order?qr=${encodeURIComponent(t.qr_token)}`;
+            const qrPath = `/order/${encodeURIComponent(t.qr_token)}`;
             const fullUrl = `${origin}${qrPath}`;
             const qrImgUrl = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&margin=8&data=${encodeURIComponent(
               fullUrl
@@ -368,21 +441,21 @@ function TablesQrPage() {
                     </span>
                   </div>
 
-                  {/* Visual QR & Token Info */}
+                  {/* Visual QR & Link URL */}
                   <div className="mt-3 flex items-center gap-3 bg-beige/60 rounded-xl p-2.5 border border-beige-dark/60">
                     <img
                       src={qrImgUrl}
                       alt={`QR Meja ${t.table_number}`}
                       className="w-16 h-16 rounded-lg bg-white p-1 border border-beige-dark shrink-0"
                     />
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <p className="text-[10px] font-semibold text-dark/40 uppercase">
-                        Token QR Acak
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <p className="text-xs font-bold text-dark">
+                        QR Pemesanan Meja {t.table_number}
                       </p>
-                      <p className="text-xs font-mono font-bold text-primary truncate">
-                        {t.qr_token}
+                      <p className="text-[11px] text-dark/50 leading-tight">
+                        Scan atau buka tautan unik untuk memesan dari meja ini
                       </p>
-                      <div className="flex items-center gap-1.5 pt-0.5">
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                         <button
                           onClick={() => {
                             navigator.clipboard?.writeText(fullUrl);
@@ -401,7 +474,7 @@ function TablesQrPage() {
                           className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary bg-primary/10 px-2 py-1 rounded-lg hover:bg-primary/15"
                         >
                           <ExternalLink size={11} />
-                          Uji QR
+                          Buka URL
                         </a>
                       </div>
                     </div>
@@ -416,7 +489,7 @@ function TablesQrPage() {
                     <div className="flex items-center justify-between text-dark/60">
                       <span className="flex items-center gap-1">
                         <Timer size={12} />
-                        Timer Sesi (Maks 15m):
+                        Timer Sesi (Maks {settings.session_duration_minutes}m):
                       </span>
                       <span
                         className={`font-mono font-bold ${
@@ -445,7 +518,7 @@ function TablesQrPage() {
                   <button
                     onClick={() => handleResetSession(t.table_number)}
                     disabled={busyId === `reset-${t.table_number}`}
-                    className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-wood hover: bg-gold/15 hover:bg-gold/25 py-2 px-2.5 rounded-xl transition-colors disabled:opacity-50"
+                    className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-wood bg-gold/15 hover:bg-gold/25 py-2 px-2.5 rounded-xl transition-colors disabled:opacity-50"
                   >
                     <Unlock size={12} />
                     Reset Sesi
@@ -474,12 +547,60 @@ function ComingSoon({ title }: { title: string }) {
   );
 }
 
+const MOBILE_BOTTOM_NAV: {
+  id: AdminPage;
+  shortLabel: string;
+  icon: React.ComponentType<{ size?: number; className?: string }>;
+}[] = [
+  { id: "dashboard", shortLabel: "Dashboard", icon: LayoutDashboard },
+  { id: "orders", shortLabel: "Pesanan", icon: ShoppingBag },
+  { id: "tables", shortLabel: "Meja QR", icon: QrCode },
+  { id: "menu", shortLabel: "Menu", icon: UtensilsCrossed },
+  { id: "report", shortLabel: "Laporan", icon: BarChart3 },
+];
+
 export default function AdminLayout() {
   const [page, setPage] = useState<AdminPage>("dashboard");
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(false);
+  const [settings, setSettings] = useState<RestaurantSettings>(() => getCachedSettings());
+
+  useEffect(() => {
+    api
+      .getSettings()
+      .then((res) => {
+        if (res.settings) setSettings(res.settings);
+      })
+      .catch(() => {});
+
+    const onUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<RestaurantSettings>).detail;
+      if (detail) setSettings(detail);
+    };
+    window.addEventListener("spc-settings-updated", onUpdated);
+    return () => window.removeEventListener("spc-settings-updated", onUpdated);
+  }, []);
 
   const handleViewOrder = (id: string) => setSelectedOrderId(id);
   const handleBack = () => setSelectedOrderId(null);
+
+  const handleSelectNav = (targetPage: AdminPage) => {
+    setPage(targetPage);
+    setSelectedOrderId(null);
+    setSidebarOpen(false);
+  };
+
+  const adminInitials = (settings.admin_display_name || "SP")
+    .split(" ")
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase())
+    .join("");
+
+  const activeNavLabel =
+    selectedOrderId
+      ? `Detail Pesanan`
+      : NAV_ITEMS.find((i) => i.id === page)?.label || "Dashboard";
 
   const renderContent = () => {
     if (selectedOrderId) {
@@ -491,7 +612,7 @@ export default function AdminLayout() {
       case "orders":
         return <OrdersPage onViewOrder={handleViewOrder} />;
       case "tables":
-        return <TablesQrPage />;
+        return <TablesQrPage settings={settings} />;
       case "menu":
         return <MenuManagement />;
       case "report":
@@ -501,25 +622,86 @@ export default function AdminLayout() {
       case "users":
         return <ComingSoon title="Manajemen Pengguna" />;
       case "settings":
-        return <ComingSoon title="Pengaturan" />;
+        return <SettingsPage onSettingsSaved={setSettings} />;
     }
   };
 
   return (
-    <div className="h-full flex overflow-hidden">
-      {/* Sidebar */}
-      <div className="w-60 bg-primary-deep flex flex-col shrink-0">
+    <div className="h-full flex flex-col lg:flex-row overflow-hidden bg-beige">
+      {/* Mobile & Tablet Top Header (< lg) */}
+      <header className="lg:hidden bg-primary-deep text-white px-4 py-3 flex items-center justify-between gap-3 shrink-0 border-b border-white/10 z-30">
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(true)}
+            aria-label="Buka Menu Navigasi"
+            className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/15 flex items-center justify-center text-white shrink-0 transition-colors"
+          >
+            <Menu size={18} />
+          </button>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-primary flex items-center justify-center shrink-0">
+              <UtensilsCrossed size={15} className="text-white" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-white font-bold text-xs sm:text-sm leading-tight truncate">
+                {settings.restaurant_name || "Saung Pete Cina"}
+              </p>
+              <p className="text-soft-green text-[11px] font-medium truncate">
+                {activeNavLabel}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => handleSelectNav("settings")}
+          title="Pengaturan"
+          className="flex items-center gap-2 bg-white/10 hover:bg-white/15 px-2.5 py-1.5 rounded-xl transition-colors shrink-0"
+        >
+          <div className="w-6 h-6 rounded-full bg-primary flex items-center justify-center">
+            <span className="text-white text-[10px] font-bold">{adminInitials || "SP"}</span>
+          </div>
+          <Settings size={14} className="text-white/70" />
+        </button>
+      </header>
+
+      {/* Mobile Drawer Backdrop */}
+      {sidebarOpen && (
+        <div
+          onClick={() => setSidebarOpen(false)}
+          className="fixed inset-0 bg-dark/50 backdrop-blur-xs z-40 lg:hidden transition-opacity"
+        />
+      )}
+
+      {/* Sidebar (Slide-over Drawer on < lg, Persistent on lg+) */}
+      <aside
+        className={`fixed inset-y-0 left-0 z-50 w-64 lg:static lg:w-60 bg-primary-deep flex flex-col shrink-0 transition-transform duration-200 ease-out ${
+          sidebarOpen ? "translate-x-0 shadow-2xl" : "-translate-x-full lg:translate-x-0"
+        }`}
+      >
         {/* Logo */}
-        <div className="px-5 pt-6 pb-5 border-b border-white/10">
-          <div className="flex items-center gap-3">
+        <div className="px-5 pt-5 pb-4 lg:pt-6 lg:pb-5 border-b border-white/10 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-3 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-primary flex items-center justify-center shrink-0">
               <UtensilsCrossed size={18} className="text-white" />
             </div>
-            <div>
-              <p className="text-white font-bold text-sm leading-tight">Saung Pete Cina</p>
+            <div className="min-w-0">
+              <p className="text-white font-bold text-sm leading-tight truncate">
+                {settings.restaurant_name || "Saung Pete Cina"}
+              </p>
               <p className="text-soft-green text-[10px] font-medium">Admin Panel</p>
             </div>
           </div>
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(false)}
+            aria-label="Tutup Menu"
+            className="lg:hidden w-8 h-8 rounded-xl bg-white/10 hover:bg-white/15 flex items-center justify-center text-white/70 hover:text-white shrink-0"
+          >
+            <X size={16} />
+          </button>
         </div>
 
         {/* Nav */}
@@ -533,10 +715,7 @@ export default function AdminLayout() {
               return (
                 <button
                   key={item.id}
-                  onClick={() => {
-                    setPage(item.id);
-                    setSelectedOrderId(null);
-                  }}
+                  onClick={() => handleSelectNav(item.id)}
                   className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left transition-all group ${
                     active
                       ? "bg-primary text-white"
@@ -559,23 +738,61 @@ export default function AdminLayout() {
         <div className="px-3 pb-4 border-t border-white/10 pt-4">
           <div className="flex items-center gap-3 px-3 py-2.5">
             <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center shrink-0">
-              <span className="text-white text-xs font-bold">SP</span>
+              <span className="text-white text-xs font-bold">{adminInitials || "SP"}</span>
             </div>
             <div className="flex-1 min-w-0">
               <p className="text-white text-xs font-semibold leading-tight truncate">
-                Pemilik Saung
+                {settings.admin_display_name || "Pemilik Saung"}
               </p>
-              <p className="text-white/30 text-[10px]">Admin Restoran</p>
+              <p className="text-white/30 text-[10px] truncate">
+                {settings.admin_role_label || "Admin Restoran"}
+              </p>
             </div>
-            <button className="w-7 h-7 rounded-lg hover:bg-white/10 flex items-center justify-center transition-colors">
+            <button
+              onClick={() => handleSelectNav("settings")}
+              title="Pengaturan Akun"
+              className="w-7 h-7 rounded-lg hover:bg-white/10 flex items-center justify-center transition-colors"
+            >
               <LogOut size={14} className="text-white/30 hover:text-white/60" />
             </button>
           </div>
         </div>
-      </div>
+      </aside>
 
       {/* Main Content */}
-      <div className="flex-1 overflow-hidden">{renderContent()}</div>
+      <div className="flex-1 min-h-0 overflow-hidden">{renderContent()}</div>
+
+      {/* Mobile Bottom Quick Navigation Bar (< md) */}
+      <nav className="md:hidden bg-white border-t border-beige-dark px-1.5 py-1.5 flex items-center justify-around shrink-0 z-20">
+        {MOBILE_BOTTOM_NAV.map((item) => {
+          const active = page === item.id && !selectedOrderId;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => handleSelectNav(item.id)}
+              className={`flex flex-col items-center justify-center gap-0.5 px-2.5 py-1 rounded-xl text-[10px] font-semibold transition-colors ${
+                active ? "text-primary bg-primary/10" : "text-dark/45 hover:text-dark"
+              }`}
+            >
+              <item.icon size={16} className={active ? "text-primary" : "text-dark/45"} />
+              <span className="truncate">{item.shortLabel}</span>
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          onClick={() => setSidebarOpen(true)}
+          className={`flex flex-col items-center justify-center gap-0.5 px-2.5 py-1 rounded-xl text-[10px] font-semibold transition-colors ${
+            ["categories", "users", "settings"].includes(page) && !selectedOrderId
+              ? "text-primary bg-primary/10"
+              : "text-dark/45 hover:text-dark"
+          }`}
+        >
+          <Menu size={16} />
+          <span>Lainnya</span>
+        </button>
+      </nav>
     </div>
   );
 }

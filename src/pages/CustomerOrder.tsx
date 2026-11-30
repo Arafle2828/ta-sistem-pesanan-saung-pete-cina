@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect, useCallback } from "react";
+import { useParams } from "react-router-dom";
 import {
   ShoppingCart,
   Plus,
@@ -14,15 +15,16 @@ import {
   ShieldAlert,
   RefreshCw,
   Timer,
-  QrCode,
 } from "lucide-react";
 import {
   CATEGORIES,
   formatRp,
   api,
+  getCachedSettings,
   mapDbMenuToUi,
   type MenuCategory,
   type MenuItem,
+  type RestaurantSettings,
 } from "../lib/api";
 
 interface CartItem {
@@ -59,18 +61,23 @@ function formatCountdown(seconds: number): string {
 }
 
 export default function CustomerOrder() {
+  const routeParams = useParams<{ qrToken?: string }>();
   const urlParams = useMemo(() => {
     const params = new URLSearchParams(window.location.search);
     return {
-      qrToken: params.get("qr"),
+      qrToken: routeParams.qrToken || params.get("qr"),
       tableParam: Number(params.get("table")) || 5,
     };
-  }, []);
+  }, [routeParams.qrToken]);
 
+  const [settings, setSettings] = useState<RestaurantSettings>(() => getCachedSettings());
   const [tableNumber, setTableNumber] = useState<number>(urlParams.tableParam);
   const [qrToken, setQrToken] = useState<string | null>(urlParams.qrToken);
   const [sessionToken, setSessionToken] = useState<string | null>(null);
   const [sessionExpiresAt, setSessionExpiresAt] = useState<string | null>(null);
+  const [sessionDurationMinutes, setSessionDurationMinutes] = useState<number>(
+    () => getCachedSettings().session_duration_minutes || 15
+  );
   const [remainingSeconds, setRemainingSeconds] = useState<number>(15 * 60);
   const [lockedByOther, setLockedByOther] = useState<boolean>(false);
   const [sessionError, setSessionError] = useState<string | null>(null);
@@ -117,6 +124,17 @@ export default function CustomerOrder() {
         setQrToken(resolvedQr);
         setLockedByOther(Boolean(res.locked_by_other));
         setSessionExpiresAt(res.session_expires_at || null);
+        if (res.max_duration_minutes) {
+          setSessionDurationMinutes(res.max_duration_minutes);
+        }
+
+        // Jadikan token sebagai URL halaman secara otomatis (misal: /order/spc-m5-xxxx)
+        if (resolvedQr && typeof window !== "undefined") {
+          const targetPath = `/order/${encodeURIComponent(resolvedQr)}`;
+          if (window.location.pathname !== targetPath || window.location.search) {
+            window.history.replaceState(null, "", targetPath);
+          }
+        }
 
         if (res.session_token) {
           setSessionToken(res.session_token);
@@ -146,6 +164,19 @@ export default function CustomerOrder() {
   useEffect(() => {
     let active = true;
     setLoadingMenus(true);
+    api
+      .getSettings()
+      .then((res) => {
+        if (active && res.settings) {
+          setSettings(res.settings);
+          setSessionDurationMinutes(res.settings.session_duration_minutes || 15);
+          if (!res.settings.allow_takeaway_qr) {
+            setOrderType("dine-in");
+          }
+        }
+      })
+      .catch(() => {});
+
     api
       .getMenus()
       .then((res) => {
@@ -217,7 +248,20 @@ export default function CustomerOrder() {
   );
 
   const cartCount = cart.reduce((acc, c) => acc + c.qty, 0);
-  const cartTotal = cart.reduce((acc, c) => acc + c.item.price * c.qty, 0);
+  const cartSubtotal = cart.reduce((acc, c) => acc + c.item.price * c.qty, 0);
+  const cartServiceAmount = settings.service_charge_enabled
+    ? Math.round(cartSubtotal * (Number(settings.service_charge_percent || 0) / 100))
+    : 0;
+  const cartTaxAmount = settings.tax_enabled
+    ? Math.round(cartSubtotal * (Number(settings.tax_percent || 0) / 100))
+    : 0;
+  const cartTotal = cartSubtotal + cartServiceAmount + cartTaxAmount;
+
+  const activePaymentNames = [
+    settings.enable_cash ? "Cash" : null,
+    settings.enable_debit ? "Debit" : null,
+    settings.enable_qris ? "QRIS" : null,
+  ].filter(Boolean) as string[];
 
   const addToCart = (item: MenuItem) => {
     setCart((prev) => {
@@ -245,7 +289,9 @@ export default function CustomerOrder() {
       return;
     }
     if (isSessionExpired) {
-      setOrderError("Waktu sesi pemesanan (15 menit) telah habis. Silakan mulai sesi baru.");
+      setOrderError(
+        `Waktu sesi pemesanan (${sessionDurationMinutes} menit) telah habis. Silakan mulai sesi baru.`
+      );
       return;
     }
     setSubmitting(true);
@@ -283,17 +329,9 @@ export default function CustomerOrder() {
         <div className="bg-primary text-white px-4 pt-8 pb-3.5 shrink-0">
           <div className="flex items-center justify-between mb-1">
             <div>
-              <div className="flex items-center gap-1.5">
-                <p className="text-xs text-soft-green font-medium tracking-widest uppercase">
-                  Saung Pete Cina
-                </p>
-                {qrToken && (
-                  <span className="inline-flex items-center gap-1 bg-white/10 text-[10px] text-soft-green px-2 py-0.5 rounded-full font-mono">
-                    <QrCode size={10} />
-                    {qrToken}
-                  </span>
-                )}
-              </div>
+              <p className="text-xs text-soft-green font-medium tracking-widest uppercase">
+                {settings.restaurant_name || "Saung Pete Cina"}
+              </p>
               <h1 className="text-lg font-bold leading-tight mt-0.5">Selamat Datang!</h1>
             </div>
             <div className="bg-white/10 rounded-xl px-3 py-2 text-center border border-white/20">
@@ -302,7 +340,7 @@ export default function CustomerOrder() {
             </div>
           </div>
           <p className="text-xs text-white/60 mt-0.5">
-            Silakan pilih menu dan pesan langsung dari meja Anda
+            {settings.welcome_message || "Silakan pilih menu dan pesan langsung dari meja Anda"}
           </p>
 
           {/* Timer Sesi Pemesanan Meja (15 Menit) */}
@@ -342,8 +380,39 @@ export default function CustomerOrder() {
           )}
         </div>
 
-        {/* Layar Proteksi: Jika Meja Sedang Digunakan oleh Perangkat/Pelanggan Lain */}
-        {lockedByOther && step !== "tracking" ? (
+        {/* Layar Proteksi: Jika Pemesanan QR Ditutup Sementara oleh Admin */}
+        {!settings.is_ordering_open && step !== "tracking" ? (
+          <div className="flex-1 overflow-y-auto px-5 py-8 flex flex-col items-center justify-center text-center">
+            <div className="w-16 h-16 rounded-2xl bg-danger/10 border border-danger/20 flex items-center justify-center mb-4">
+              <Clock size={32} className="text-danger" />
+            </div>
+            <h2 className="text-lg font-bold text-dark">Pemesanan QR Sedang Ditutup</h2>
+            <p className="text-xs text-dark/60 mt-2 leading-relaxed">
+              Mohon maaf, pemesanan mandiri melalui QR Code untuk{" "}
+              <strong>{settings.restaurant_name}</strong> sedang ditutup sementara. Silakan hubungi
+              pelayan atau kasir kami.
+            </p>
+            <div className="w-full bg-white rounded-2xl border border-beige-dark p-4 mt-5 text-xs text-dark/70 space-y-1">
+              <p>
+                <strong>Jam Operasional:</strong> {settings.opening_hours}
+              </p>
+              <p>
+                <strong>Kontak Kasir:</strong> {settings.phone}
+              </p>
+            </div>
+            <button
+              onClick={() => {
+                api.getSettings().then((r) => {
+                  if (r.settings) setSettings(r.settings);
+                });
+              }}
+              className="mt-5 inline-flex items-center gap-2 text-xs font-semibold text-primary border border-primary/30 bg-white px-4 py-2.5 rounded-xl hover:bg-primary/5 transition-colors"
+            >
+              <RefreshCw size={13} />
+              Cek Ulang Status Restoran
+            </button>
+          </div>
+        ) : lockedByOther && step !== "tracking" ? (
           <div className="flex-1 overflow-y-auto px-5 py-8 flex flex-col items-center justify-center text-center">
             <div className="w-16 h-16 rounded-2xl bg-gold/15 border border-gold/30 flex items-center justify-center mb-4">
               <ShieldAlert size={32} className="text-wood" />
@@ -384,9 +453,9 @@ export default function CustomerOrder() {
               </div>
             ) : (
               <div className="w-full bg-white rounded-2xl border border-beige-dark p-4 mt-5 text-xs text-dark/60">
-                Pelanggan di meja ini sedang dalam batas waktu 15 menit memilih menu. Jika pelanggan
-                sebelumnya batal memesan, sesi akan terbuka otomatis setelah waktu habis atau
-                di-reset oleh Kasir.
+                Pelanggan di meja ini sedang dalam batas waktu {sessionDurationMinutes} menit memilih
+                menu. Jika pelanggan sebelumnya batal memesan, sesi akan terbuka otomatis setelah
+                waktu habis atau di-reset oleh Kasir.
               </div>
             )}
 
@@ -399,15 +468,15 @@ export default function CustomerOrder() {
             </button>
           </div>
         ) : isSessionExpired ? (
-          /* Layar Sesi Habis (Lewat 15 Menit Belum Checkout) */
+          /* Layar Sesi Habis (Belum Checkout) */
           <div className="flex-1 overflow-y-auto px-5 py-8 flex flex-col items-center justify-center text-center">
             <div className="w-16 h-16 rounded-2xl bg-danger/10 border border-danger/20 flex items-center justify-center mb-4">
               <Timer size={32} className="text-danger" />
             </div>
             <h2 className="text-lg font-bold text-dark">Waktu Sesi Pemesanan Habis</h2>
             <p className="text-xs text-dark/60 mt-2 leading-relaxed">
-              Batas waktu maksimal <strong>15 menit</strong> untuk memilih menu di{" "}
-              <strong>Meja {tableNumber}</strong> telah berakhir agar meja tidak terkunci secara
+              Batas waktu maksimal <strong>{sessionDurationMinutes} menit</strong> untuk memilih menu
+              di <strong>Meja {tableNumber}</strong> telah berakhir agar meja tidak terkunci secara
               permanen.
             </p>
             {sessionError && (
@@ -418,7 +487,7 @@ export default function CustomerOrder() {
               className="mt-6 w-full bg-primary text-white font-bold py-3.5 rounded-2xl text-sm shadow-lg shadow-primary/25 hover:bg-primary-deep transition-colors flex items-center justify-center gap-2"
             >
               <RefreshCw size={15} />
-              Mulai Sesi Baru (15 Menit)
+              Mulai Sesi Baru ({sessionDurationMinutes} Menit)
             </button>
           </div>
         ) : (
@@ -636,7 +705,9 @@ export default function CustomerOrder() {
                     className="w-full rounded-xl border border-beige-dark bg-beige text-xs text-dark px-3 py-2 outline-none focus:border-primary"
                   >
                     <option value="dine-in">Makan di Tempat</option>
-                    <option value="takeaway">Bawa Pulang</option>
+                    {settings.allow_takeaway_qr && (
+                      <option value="takeaway">Bawa Pulang</option>
+                    )}
                   </select>
                 </div>
               </div>
@@ -652,6 +723,26 @@ export default function CustomerOrder() {
                   rows={2}
                 />
               </div>
+              {(settings.tax_enabled || settings.service_charge_enabled) && (
+                <div className="space-y-1 text-xs text-dark/60 border-t border-beige-dark pt-2">
+                  <div className="flex justify-between">
+                    <span>Subtotal</span>
+                    <span>{formatRp(cartSubtotal)}</span>
+                  </div>
+                  {settings.service_charge_enabled && (
+                    <div className="flex justify-between">
+                      <span>Biaya Layanan ({settings.service_charge_percent}%)</span>
+                      <span>{formatRp(cartServiceAmount)}</span>
+                    </div>
+                  )}
+                  {settings.tax_enabled && (
+                    <div className="flex justify-between">
+                      <span>Pajak PB1 / PPN ({settings.tax_percent}%)</span>
+                      <span>{formatRp(cartTaxAmount)}</span>
+                    </div>
+                  )}
+                </div>
+              )}
               <div className="flex items-center justify-between text-sm">
                 <span className="text-dark/60 font-medium">Total Pesanan</span>
                 <span className="font-bold text-dark text-lg">{formatRp(cartTotal)}</span>
@@ -704,6 +795,26 @@ export default function CustomerOrder() {
                     <p className="text-xs text-dark/70">{orderNote}</p>
                   </div>
                 )}
+                {(settings.tax_enabled || settings.service_charge_enabled) && (
+                  <div className="mt-3 pt-2 border-t border-beige-dark/60 space-y-1 text-xs text-dark/60">
+                    <div className="flex justify-between">
+                      <span>Subtotal</span>
+                      <span>{formatRp(cartSubtotal)}</span>
+                    </div>
+                    {settings.service_charge_enabled && (
+                      <div className="flex justify-between">
+                        <span>Biaya Layanan ({settings.service_charge_percent}%)</span>
+                        <span>{formatRp(cartServiceAmount)}</span>
+                      </div>
+                    )}
+                    {settings.tax_enabled && (
+                      <div className="flex justify-between">
+                        <span>Pajak PB1 / PPN ({settings.tax_percent}%)</span>
+                        <span>{formatRp(cartTaxAmount)}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
                 <div className="flex items-center justify-between mt-3 pt-3 border-t border-beige-dark">
                   <span className="font-bold text-dark">Total</span>
                   <span className="font-bold text-primary text-lg">{formatRp(cartTotal)}</span>
@@ -712,9 +823,19 @@ export default function CustomerOrder() {
               <div className="bg-gold/10 border border-gold/30 rounded-2xl p-4 text-xs text-wood leading-relaxed">
                 <p className="font-semibold mb-1">Pembayaran di Kasir</p>
                 <p className="text-dark/60">
-                  Kami menerima <strong>Cash</strong>, <strong>Debit</strong>, dan{" "}
-                  <strong>QRIS</strong>. Tagihan akan diberikan setelah makan.
+                  Kami menerima{" "}
+                  <strong>
+                    {activePaymentNames.length > 0
+                      ? activePaymentNames.join(", ")
+                      : "Cash, Debit, QRIS"}
+                  </strong>
+                  . Tagihan akan diberikan setelah makan.
                 </p>
+                {settings.enable_qris && settings.qris_merchant_name && (
+                  <p className="text-[11px] text-dark/50 mt-1">
+                    Merchant QRIS: <strong>{settings.qris_merchant_name}</strong>
+                  </p>
+                )}
               </div>
               {orderError && (
                 <div className="bg-danger/10 border border-danger/30 rounded-2xl p-3 text-xs text-danger font-medium">
@@ -822,7 +943,7 @@ export default function CustomerOrder() {
                 }}
                 className="mt-5 w-full border border-primary text-primary font-semibold py-3 rounded-2xl text-sm hover:bg-primary/5 transition-colors"
               >
-                Tambah Pesanan Lagi (+15 Menit Sesi)
+                Tambah Pesanan Lagi (+{sessionDurationMinutes} Menit Sesi)
               </button>
             )}
           </div>
