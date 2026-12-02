@@ -18,3 +18,17 @@ logs/
 # beside it.
 /.plugins/
 /.opencode-skills/
+
+# Blackbox testing (lokal / laporan TA, tidak di-push)
+tests/
+docs/pengujian-blackbox-bab4.md
+docs/hasil-wawancara.md
+docs/analisis-sistem-berjalan.md
+docs/form-uat-bab4.md
+docs/form-uat-cetak.html
+
+# Ignore .ps1 file for Antigravity
+*.ps1
+
+# Ignore AI-generated documentation
+diagrams/

@@ -17,8 +17,11 @@ router.post("/", async (req, res) => {
       order_type,
       notes,
       payment_method,
+      source,
       items,
     } = req.body;
+
+    const isCashierOrder = source === "cashier";
 
     if (!items || !Array.isArray(items) || items.length === 0) {
       return res.status(400).json({ success: false, message: "Pesanan harus memiliki minimal 1 item menu." });
@@ -28,13 +31,13 @@ router.post("/", async (req, res) => {
     const settings = await getRestaurantSettings(client);
     const sessionDurationMinutes = settings.session_duration_minutes || 15;
 
-    if (!settings.is_ordering_open) {
+    if (!isCashierOrder && !settings.is_ordering_open) {
       throw new Error(
         "Mohon maaf, pemesanan QR sedang ditutup sementara oleh pihak restoran. Silakan hubungi pelayan atau kasir."
       );
     }
 
-    if (order_type === "takeaway" && !settings.allow_takeaway_qr) {
+    if (!isCashierOrder && order_type === "takeaway" && !settings.allow_takeaway_qr) {
       throw new Error(
         "Pemesanan Bawa Pulang (Takeaway) melalui QR meja saat ini tidak diizinkan."
       );
@@ -90,7 +93,12 @@ router.post("/", async (req, res) => {
           (isTimerActive || hasActiveOrders);
 
         // 1. Jika meja sedang dikunci oleh sesi perangkat lain, tolak agar tidak terjadi tabrakan meja!
-        if (isLocked && (!resolvedSessionToken || resolvedSessionToken !== table.active_session_token)) {
+        // (Dikecualikan untuk pesanan manual yang diinput langsung oleh Kasir)
+        if (
+          !isCashierOrder &&
+          isLocked &&
+          (!resolvedSessionToken || resolvedSessionToken !== table.active_session_token)
+        ) {
           throw new Error(
             `Meja ${table.table_number} sedang digunakan oleh pelanggan lain. Tidak dapat mengirim pesanan untuk mencegah tabrakan pesanan.`
           );
@@ -98,6 +106,7 @@ router.post("/", async (req, res) => {
 
         // 2. Jika pemegang sesi yang sama tapi waktu memilih menu sudah habis, tolak dan minta perbarui sesi
         if (
+          !isCashierOrder &&
           settings.strict_session_lock &&
           table.active_session_token &&
           resolvedSessionToken === table.active_session_token &&
@@ -109,17 +118,24 @@ router.post("/", async (req, res) => {
         }
 
         // 3. Kunci meja dengan session_token ini
-        if (!resolvedSessionToken) {
-          resolvedSessionToken = crypto.randomBytes(16).toString("hex");
+        if (!isCashierOrder) {
+          if (!resolvedSessionToken) {
+            resolvedSessionToken = crypto.randomBytes(16).toString("hex");
+          }
+          await client.query(
+            `UPDATE tables
+             SET status = 'occupied',
+                 active_session_token = $1,
+                 session_expires_at = COALESCE(session_expires_at, CURRENT_TIMESTAMP + ($2 || ' minutes')::interval)
+             WHERE id = $3`,
+            [resolvedSessionToken, String(sessionDurationMinutes), tableId]
+          );
+        } else {
+          await client.query(
+            `UPDATE tables SET status = 'occupied' WHERE id = $1`,
+            [tableId]
+          );
         }
-        await client.query(
-          `UPDATE tables
-           SET status = 'occupied',
-               active_session_token = $1,
-               session_expires_at = COALESCE(session_expires_at, CURRENT_TIMESTAMP + ($2 || ' minutes')::interval)
-           WHERE id = $3`,
-          [resolvedSessionToken, String(sessionDurationMinutes), tableId]
-        );
       }
     }
 
@@ -214,16 +230,17 @@ router.post("/", async (req, res) => {
       );
     }
 
-    // Jika metode pembayaran dikirim saat pemesanan, catat sebagai pending payment
+    // Jika metode pembayaran dikirim saat pemesanan, catat sebagai pending payment beserta payment_code
     const methodNormalized = ["cash", "debit", "qris"].includes(String(payment_method || "").toLowerCase())
       ? String(payment_method).toLowerCase()
-      : "qris";
+      : "cash";
+    const paymentCode = `PAY-${createdOrder.order_number}`;
 
     await client.query(
-      `INSERT INTO payments (order_id, payment_method, amount_paid, change_amount, payment_status)
-       VALUES ($1, $2, $3, 0, 'pending')
+      `INSERT INTO payments (order_id, payment_code, payment_method, amount_paid, change_amount, payment_status)
+       VALUES ($1, $2, $3, 0, 0, 'pending')
        ON CONFLICT (order_id) DO NOTHING`,
-      [createdOrder.id, methodNormalized, finalTotal]
+      [createdOrder.id, paymentCode, methodNormalized]
     );
 
     await client.query("COMMIT");
@@ -231,8 +248,11 @@ router.post("/", async (req, res) => {
     const fullOrder = {
       ...createdOrder,
       table_number: resolvedTableNumber || null,
+      payment_code: paymentCode,
       payment_method: methodNormalized,
       payment_status: "pending",
+      amount_paid: 0,
+      change_amount: 0,
       items: validatedItems,
     };
 
@@ -266,8 +286,19 @@ router.get("/", authenticate, async (req, res) => {
 
     let sql = `
       SELECT o.*, t.table_number, t.status AS table_status,
-             COALESCE(p.payment_method::text, 'qris') AS payment_method,
+             COALESCE(p.payment_code, 'PAY-' || o.order_number) AS payment_code,
+             COALESCE(p.payment_method::text, 'cash') AS payment_method,
              COALESCE(p.payment_status::text, 'pending') AS payment_status,
+             COALESCE(p.amount_paid, 0) AS amount_paid,
+             COALESCE(p.change_amount, 0) AS change_amount,
+             p.paid_at,
+             p.qris_url,
+             p.qris_string,
+             p.qris_expires_at,
+             COALESCE(p.gateway_mode, 'local') AS gateway_mode,
+             p.midtrans_order_id,
+             p.midtrans_transaction_status,
+             p.reference_number,
              COALESCE(
                json_agg(
                  json_build_object(
@@ -305,7 +336,7 @@ router.get("/", authenticate, async (req, res) => {
       sql += ` AND DATE(o.created_at) = CURRENT_DATE`;
     }
 
-    sql += ` GROUP BY o.id, t.table_number, t.status, p.payment_method, p.payment_status ORDER BY o.created_at DESC`;
+    sql += ` GROUP BY o.id, t.table_number, t.status, p.id ORDER BY o.created_at DESC`;
 
     const result = await query(sql, params);
     res.json({ success: true, orders: result.rows });
@@ -322,8 +353,19 @@ router.get("/:id", async (req, res) => {
 
     const sql = `
       SELECT o.*, t.table_number,
-             COALESCE(p.payment_method::text, 'qris') AS payment_method,
+             COALESCE(p.payment_code, 'PAY-' || o.order_number) AS payment_code,
+             COALESCE(p.payment_method::text, 'cash') AS payment_method,
              COALESCE(p.payment_status::text, 'pending') AS payment_status,
+             COALESCE(p.amount_paid, 0) AS amount_paid,
+             COALESCE(p.change_amount, 0) AS change_amount,
+             p.paid_at,
+             p.qris_url,
+             p.qris_string,
+             p.qris_expires_at,
+             COALESCE(p.gateway_mode, 'local') AS gateway_mode,
+             p.midtrans_order_id,
+             p.midtrans_transaction_status,
+             p.reference_number,
              COALESCE(
                json_agg(
                  json_build_object(
@@ -342,8 +384,8 @@ router.get("/:id", async (req, res) => {
       LEFT JOIN payments p ON o.id = p.order_id
       LEFT JOIN order_items oi ON o.id = oi.order_id
       LEFT JOIN menus m ON oi.menu_id = m.id
-      WHERE o.id::text = $1 OR o.order_number = $1
-      GROUP BY o.id, t.table_number, p.payment_method, p.payment_status
+      WHERE o.id::text = $1 OR o.order_number = $1 OR UPPER(COALESCE(p.payment_code, '')) = UPPER($1)
+      GROUP BY o.id, t.table_number, p.id
     `;
 
     const result = await query(sql, [id]);
@@ -383,21 +425,17 @@ router.patch("/:id/status", authenticate, async (req, res) => {
 
     const updatedOrder = result.rows[0];
 
-    // Jika status selesai (completed), pastikan pembayaran tercatat sebagai paid
-    if (status === "completed") {
-      await query(
-        `INSERT INTO payments (order_id, cashier_id, payment_method, amount_paid, change_amount, payment_status, paid_at)
-         VALUES ($1, $2, 'cash', $3, 0, 'paid', CURRENT_TIMESTAMP)
-         ON CONFLICT (order_id) DO UPDATE
-         SET payment_status = 'paid',
-             paid_at = CURRENT_TIMESTAMP`,
-        [updatedOrder.id, req.user?.id || null, updatedOrder.total_amount]
-      );
-    }
+    // Catatan: Perubahan status dari Dapur tidak lagi otomatis menandai pembayaran sebagai lunas.
+    // Pelunasan hanya dilakukan melalui modul Kasir (/api/payments) atau callback QRIS Midtrans.
+    const payCheck = await query(
+      "SELECT payment_status FROM payments WHERE order_id = $1 LIMIT 1",
+      [updatedOrder.id]
+    );
+    const isPaid = payCheck.rows[0]?.payment_status === "paid";
 
-    // Jika pesanan selesai atau dibatalkan, bebaskan meja jika tidak ada pesanan aktif lain di meja itu
+    // Bebaskan meja hanya jika pesanan dibatalkan atau (selesai DAN sudah lunas)
     let freedTable = null;
-    if (status === "completed" || status === "cancelled") {
+    if (status === "cancelled" || (status === "completed" && isPaid)) {
       const settings = await getRestaurantSettings();
       if (settings.auto_release_table && updatedOrder.table_id) {
         const activeOrders = await query(

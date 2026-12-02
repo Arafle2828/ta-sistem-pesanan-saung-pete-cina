@@ -37,3 +37,42 @@ body {
 *::-webkit-scrollbar {
   display: none;
 }
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .receipt-print-overlay,
+  .receipt-print-overlay * {
+    visibility: visible;
+  }
+  .receipt-print-overlay {
+    position: fixed !important;
+    inset: 0 !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+    display: flex !important;
+    align-items: flex-start !important;
+    justify-content: center !important;
+  }
+  .receipt-print-container {
+    border: none !important;
+    box-shadow: none !important;
+    max-height: none !important;
+    width: 100% !important;
+  }
+  .receipt-print-scroll {
+    padding: 0 !important;
+    background: #ffffff !important;
+    overflow: visible !important;
+  }
+  .receipt-paper {
+    border: none !important;
+    box-shadow: none !important;
+    width: 80mm !important;
+    max-width: 100% !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+}

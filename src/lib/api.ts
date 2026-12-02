@@ -54,9 +54,71 @@ export interface Order {
   taxAmount?: number;
   serviceAmount?: number;
   total: number;
+  paymentCode?: string;
   paymentMethod: PaymentMethod;
   paymentStatus?: "paid" | "pending";
+  amountPaid?: number;
+  changeAmount?: number;
+  paidAt?: string | null;
+  qrisUrl?: string | null;
+  qrisString?: string | null;
+  qrisExpiresAt?: string | null;
+  gatewayMode?: string;
+  midtransOrderId?: string | null;
+  midtransTransactionStatus?: string | null;
+  referenceNumber?: string | null;
   createdAt: string;
+}
+
+export interface CashierSummary {
+  paid_count: number;
+  total_paid_revenue: number;
+  cash_total: number;
+  cash_count: number;
+  qris_total: number;
+  qris_count: number;
+  debit_total: number;
+  debit_count: number;
+  pending_count: number;
+  pending_total: number;
+}
+
+export interface ReceiptData {
+  id: string;
+  order_number: string;
+  payment_code?: string;
+  customer_name?: string;
+  order_type?: string;
+  table_number?: number | null;
+  created_at: string;
+  subtotal_amount: number;
+  tax_amount: number;
+  service_amount: number;
+  total_amount: number;
+  payment_method: string;
+  payment_status: string;
+  amount_paid: number;
+  change_amount: number;
+  paid_at?: string | null;
+  reference_number?: string | null;
+  midtrans_order_id?: string | null;
+  midtrans_transaction_id?: string | null;
+  gateway_mode?: string;
+  cashier_name?: string;
+  items: Array<{
+    name: string;
+    quantity: number;
+    unit_price: number;
+    subtotal: number;
+    item_notes?: string | null;
+  }>;
+  restaurant?: {
+    name?: string;
+    tagline?: string;
+    address?: string;
+    phone?: string;
+    receipt_footer?: string;
+  };
 }
 
 export interface RestaurantSettings {
@@ -160,7 +222,13 @@ export const formatRp = (amount: number): string => {
 
 const defaultHost =
   typeof window !== "undefined" ? window.location.hostname || "localhost" : "localhost";
-const API_BASE_URL = import.meta.env.VITE_API_URL || `http://${defaultHost}:5000/api`;
+const isLocalDev =
+  import.meta.env.DEV ||
+  defaultHost === "localhost" ||
+  defaultHost === "127.0.0.1" ||
+  /^192\.168\.|^10\.|^172\.(1[6-9]|2\d|3[0-1])\./.test(defaultHost);
+const API_BASE_URL =
+  import.meta.env.VITE_API_URL || (isLocalDev ? `http://${defaultHost}:5000/api` : "/api");
 
 function getHeaders() {
   const token = localStorage.getItem("spc_token");
@@ -246,8 +314,19 @@ export function mapDbOrderToUi(row: any): Order {
         ? Number(row.service_amount)
         : undefined,
     total: Number(row.total_amount ?? row.total ?? 0),
+    paymentCode: row.payment_code || `PAY-${row.order_number || String(row.id)}`,
     paymentMethod: normalizePaymentMethod(row.payment_method || row.paymentMethod),
     paymentStatus: row.payment_status === "paid" ? "paid" : "pending",
+    amountPaid: row.amount_paid !== undefined ? Number(row.amount_paid) : 0,
+    changeAmount: row.change_amount !== undefined ? Number(row.change_amount) : 0,
+    paidAt: row.paid_at || null,
+    qrisUrl: row.qris_url || null,
+    qrisString: row.qris_string || null,
+    qrisExpiresAt: row.qris_expires_at || null,
+    gatewayMode: row.gateway_mode || "local",
+    midtransOrderId: row.midtrans_order_id || null,
+    midtransTransactionStatus: row.midtrans_transaction_status || null,
+    referenceNumber: row.reference_number || null,
     createdAt: row.created_at || created.toISOString(),
   };
 }
@@ -428,6 +507,7 @@ export const api = {
     order_type?: "dine-in" | "takeaway";
     notes?: string;
     payment_method?: "cash" | "debit" | "qris";
+    source?: "customer" | "cashier";
     items: Array<{ menu_id: string | number; name?: string; quantity: number; notes?: string }>;
   }) {
     return request<{ success: boolean; message: string; order: any }>("/orders", {
@@ -457,20 +537,119 @@ export const api = {
     });
   },
 
-  // Payments
-  async processPayment(
-    order_id: string,
-    payment_method: "cash" | "debit" | "qris",
-    amount_paid: number
-  ) {
-    return request<{ success: boolean; message: string; payment: any }>("/payments", {
+  // Payments & Kasir / Midtrans QRIS
+  async getGatewayInfo() {
+    return request<{
+      success: boolean;
+      gateway: {
+        provider: string;
+        configured: boolean;
+        mode: string;
+        is_production: boolean;
+        qris_merchant_name: string;
+        qris_nmid: string;
+        simulator_url: string;
+      };
+    }>("/payments/gateway-info");
+  },
+
+  async getCashierSummaryToday() {
+    return request<{ success: boolean; summary: CashierSummary }>("/payments/summary/today");
+  },
+
+  async lookupPaymentByCode(code: string) {
+    return request<{ success: boolean; order: any }>(
+      `/payments/lookup/${encodeURIComponent(code.trim())}`
+    );
+  },
+
+  async createQrisPayment(order_id: string, force_refresh = false) {
+    return request<{
+      success: boolean;
+      already_paid?: boolean;
+      message: string;
+      fallback_reason?: string | null;
+      qris: {
+        order_id: string;
+        order_number: string;
+        payment_code: string;
+        payment_status: "paid" | "pending";
+        gateway_mode: string;
+        amount: number;
+        qris_url: string;
+        qris_string: string | null;
+        qris_expires_at: string | null;
+        midtrans_order_id: string | null;
+        midtrans_transaction_id?: string | null;
+        midtrans_transaction_status?: string | null;
+        merchant_name?: string;
+        nmid?: string;
+        simulator_url?: string;
+      };
+    }>(`/payments/${encodeURIComponent(order_id)}/qris`, {
       method: "POST",
-      body: JSON.stringify({ order_id, payment_method, amount_paid }),
+      body: JSON.stringify({ force_refresh }),
     });
   },
 
+  async checkPaymentStatus(order_id: string) {
+    return request<{
+      success: boolean;
+      order_id: string;
+      order_number: string;
+      order_status: string;
+      payment_code: string;
+      payment_method: string;
+      payment_status: "paid" | "pending";
+      amount_paid: number;
+      change_amount: number;
+      total_amount: number;
+      paid_at: string | null;
+      gateway_mode: string;
+      qris_url: string | null;
+      qris_string: string | null;
+      qris_expires_at: string | null;
+      midtrans_order_id: string | null;
+      midtrans_transaction_status: string | null;
+    }>(`/payments/${encodeURIComponent(order_id)}/check-status`);
+  },
+
+  async simulateQrisPayment(order_id: string) {
+    return request<{ success: boolean; message: string; payment: any }>(
+      `/payments/${encodeURIComponent(order_id)}/simulate-qris`,
+      { method: "POST" }
+    );
+  },
+
+  async processPayment(
+    order_id: string,
+    payment_method: "cash" | "debit" | "qris",
+    amount_paid: number,
+    options?: { reference_number?: string; mark_order_completed?: boolean }
+  ) {
+    return request<{ success: boolean; message: string; payment: any }>("/payments", {
+      method: "POST",
+      body: JSON.stringify({
+        order_id,
+        payment_method,
+        amount_paid,
+        reference_number: options?.reference_number,
+        mark_order_completed: options?.mark_order_completed ?? true,
+      }),
+    });
+  },
+
+  async completePaidOrder(order_id: string) {
+    return request<{ success: boolean; message: string; table_freed: boolean }>(
+      `/payments/${encodeURIComponent(order_id)}/complete-order`,
+      { method: "POST" }
+    );
+  },
+
   async getReceipt(order_id: string) {
-    return request<{ success: boolean; receipt: any }>(`/payments/${order_id}/receipt`);
+    return request<{ success: boolean; receipt: ReceiptData }>(
+      `/payments/${encodeURIComponent(order_id)}/receipt`
+    );
   },
 
   // Reports

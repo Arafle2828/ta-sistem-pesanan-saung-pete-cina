@@ -18,12 +18,14 @@ import {
   Timer,
   Menu,
   X,
+  CreditCard,
 } from "lucide-react";
 import Dashboard from "./Dashboard";
 import SalesReport from "./SalesReport";
 import MenuManagement from "./MenuManagement";
 import OrderDetail from "./OrderDetail";
 import SettingsPage from "./SettingsPage";
+import CashierPage from "./CashierPage";
 import {
   api,
   formatRp,
@@ -36,6 +38,7 @@ import {
 
 type AdminPage =
   | "dashboard"
+  | "cashier"
   | "orders"
   | "tables"
   | "menu"
@@ -50,6 +53,7 @@ const NAV_ITEMS: {
   icon: React.ComponentType<{ size?: number; className?: string }>;
 }[] = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { id: "cashier", label: "Kasir & Pembayaran", icon: CreditCard },
   { id: "orders", label: "Pesanan", icon: ShoppingBag },
   { id: "tables", label: "Meja & QR Code", icon: QrCode },
   { id: "menu", label: "Menu", icon: UtensilsCrossed },
@@ -186,9 +190,20 @@ function OrdersPage({ onViewOrder }: { onViewOrder: (id: string) => void }) {
                     {formatRp(order.total)}
                   </td>
                   <td className="px-5 py-3.5">
-                    <span className="text-xs bg-beige text-dark/60 font-medium px-2 py-1 rounded-lg">
-                      {order.paymentMethod}
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs bg-beige text-dark/60 font-medium px-2 py-1 rounded-lg">
+                        {order.paymentMethod === "Cash" ? "Tunai" : order.paymentMethod}
+                      </span>
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap ${
+                          order.paymentStatus === "paid"
+                            ? "bg-success/15 text-success"
+                            : "bg-gold/15 text-wood"
+                        }`}
+                      >
+                        {order.paymentStatus === "paid" ? "Lunas" : "Belum Bayar"}
+                      </span>
+                    </div>
                   </td>
                   <td className="px-5 py-3.5">
                     <span
@@ -553,9 +568,9 @@ const MOBILE_BOTTOM_NAV: {
   icon: React.ComponentType<{ size?: number; className?: string }>;
 }[] = [
   { id: "dashboard", shortLabel: "Dashboard", icon: LayoutDashboard },
+  { id: "cashier", shortLabel: "Kasir", icon: CreditCard },
   { id: "orders", shortLabel: "Pesanan", icon: ShoppingBag },
   { id: "tables", shortLabel: "Meja QR", icon: QrCode },
-  { id: "menu", shortLabel: "Menu", icon: UtensilsCrossed },
   { id: "report", shortLabel: "Laporan", icon: BarChart3 },
 ];
 
@@ -609,6 +624,8 @@ export default function AdminLayout() {
     switch (page) {
       case "dashboard":
         return <Dashboard onViewOrder={handleViewOrder} />;
+      case "cashier":
+        return <CashierPage standalone={false} />;
       case "orders":
         return <OrdersPage onViewOrder={handleViewOrder} />;
       case "tables":

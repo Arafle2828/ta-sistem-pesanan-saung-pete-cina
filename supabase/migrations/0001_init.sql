@@ -1,5 +1,5 @@
 -- Saung Pete Cina - Skema awal
--- Jalankan di Supabase SQL Editor (urutan: 0001 -> 0002 -> seed.sql)
+-- Jalankan di Supabase SQL Editor (urutan: 0001 -> 0002 -> 0003 -> seed.sql)
 
 -- ============ ENUMS ============
 CREATE TYPE user_role AS ENUM ('admin', 'cashier', 'kitchen');

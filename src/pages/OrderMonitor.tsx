@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { Link } from "react-router-dom";
 import {
   Clock,
   ChefHat,
@@ -8,6 +9,7 @@ import {
   Utensils,
   LayoutGrid,
   User,
+  CreditCard,
 } from "lucide-react";
 import {
   api,
@@ -72,7 +74,7 @@ const NEXT_STATUS: Record<OrderStatus, OrderStatus | null> = {
   new: "processing",
   processing: "preparing",
   preparing: "ready",
-  ready: "done",
+  ready: null,
   done: null,
 };
 
@@ -80,7 +82,7 @@ const ACTION_LABEL: Record<OrderStatus, string> = {
   new: "Proses",
   processing: "Mulai Masak",
   preparing: "Siap Diantar",
-  ready: "Selesai",
+  ready: "",
   done: "",
 };
 
@@ -211,6 +213,13 @@ export default function OrderMonitor() {
             </span>
             <span className="text-white/50 ml-1">pesanan aktif</span>
           </div>
+          <Link
+            to="/kasir"
+            className="flex items-center gap-1.5 bg-gold text-white hover:bg-gold/90 text-xs font-bold px-3 py-2 rounded-xl transition-colors shadow-sm"
+          >
+            <CreditCard size={13} />
+            <span>Buka Kasir</span>
+          </Link>
         </div>
       </div>
 
@@ -388,7 +397,20 @@ export default function OrderMonitor() {
 
                       {/* Footer */}
                       <div className="px-3 pb-3 flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-dark">{formatRp(order.total)}</span>
+                        <div className="flex flex-col">
+                          <span className="text-xs font-bold text-dark">
+                            {formatRp(order.total)}
+                          </span>
+                          <span
+                            className={`text-[10px] font-semibold ${
+                              order.paymentStatus === "paid" ? "text-success" : "text-wood"
+                            }`}
+                          >
+                            {order.paymentStatus === "paid"
+                              ? `Lunas (${order.paymentMethod})`
+                              : `Belum Bayar · ${order.paymentMethod}`}
+                          </span>
+                        </div>
                         {NEXT_STATUS[order.status] && (
                           <button
                             onClick={() => advance(order)}
@@ -397,17 +419,29 @@ export default function OrderMonitor() {
                                 ? "bg-gold text-white hover:bg-gold/90"
                                 : col.key === "processing"
                                 ? "bg-wood text-white hover:bg-wood/90"
-                                : col.key === "preparing"
-                                ? "bg-success text-white hover:bg-success/90"
-                                : "bg-primary text-white hover:bg-primary-deep"
+                                : "bg-success text-white hover:bg-success/90"
                             }`}
                           >
                             {ACTION_LABEL[order.status]}
                           </button>
                         )}
+                        {order.status === "ready" && (
+                          <Link
+                            to="/kasir"
+                            className={`text-[10px] font-bold px-2.5 py-1.5 rounded-lg transition-colors ${
+                              order.paymentStatus === "paid"
+                                ? "bg-success/15 text-success hover:bg-success/25"
+                                : "bg-gold/15 text-wood hover:bg-gold/25"
+                            }`}
+                          >
+                            {order.paymentStatus === "paid"
+                              ? "Tutup di Kasir →"
+                              : "Bayar di Kasir →"}
+                          </Link>
+                        )}
                         {order.status === "done" && (
                           <span className="text-[10px] text-success font-semibold flex items-center gap-1">
-                            <CheckCircle2 size={11} /> Selesai
+                            <CheckCircle2 size={11} /> Selesai & Lunas
                           </span>
                         )}
                       </div>

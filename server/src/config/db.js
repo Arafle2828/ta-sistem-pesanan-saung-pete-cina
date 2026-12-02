@@ -10,24 +10,38 @@ dotenv.config({ path: path.resolve(__dirname, "../../.env") });
 const { Pool } = pkg;
 
 const rawHost = (process.env.DB_HOST || "localhost")
+  .trim()
   .replace(/^https?:\/\//i, "")
   .replace(/\/.*$/, "");
+
+const connectionString = (process.env.DATABASE_URL || "").trim();
 
 const isRemoteSsl =
   process.env.DB_SSL === "true" ||
   rawHost.includes("supabase.co") ||
-  rawHost.includes("supabase.com");
+  rawHost.includes("supabase.com") ||
+  connectionString.includes("supabase.co") ||
+  connectionString.includes("supabase.com");
+
+const poolConfig = connectionString
+  ? {
+      connectionString,
+      ssl: isRemoteSsl ? { rejectUnauthorized: false } : false,
+    }
+  : {
+      host: rawHost,
+      port: parseInt((process.env.DB_PORT || "5432").trim(), 10),
+      user: (process.env.DB_USER || "postgres").trim(),
+      password: process.env.DB_PASSWORD || "",
+      database: (process.env.DB_NAME || "db_saoengpetecina").trim(),
+      ssl: isRemoteSsl ? { rejectUnauthorized: false } : false,
+    };
 
 export const pool = new Pool({
-  host: rawHost,
-  port: parseInt(process.env.DB_PORT || "5432", 10),
-  user: process.env.DB_USER || "postgres",
-  password: process.env.DB_PASSWORD || "",
-  database: process.env.DB_NAME || "db_saoengpetecina",
-  ssl: isRemoteSsl ? { rejectUnauthorized: false } : false,
-  max: 20,
+  ...poolConfig,
+  max: process.env.VERCEL ? 5 : 20,
   idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 5000,
+  connectionTimeoutMillis: 10000,
 });
 pool.on("connect", () => {
   console.log("✅ Terhubung ke database PostgreSQL:", process.env.DB_NAME || "db_saoengpetecina");
@@ -154,6 +168,27 @@ export async function ensureTableQrSessionSchema() {
         ADD COLUMN IF NOT EXISTS subtotal_amount NUMERIC(12,2),
         ADD COLUMN IF NOT EXISTS tax_amount NUMERIC(12,2) DEFAULT 0,
         ADD COLUMN IF NOT EXISTS service_amount NUMERIC(12,2) DEFAULT 0;
+    `);
+
+    await pool.query(`
+      ALTER TABLE payments
+        ADD COLUMN IF NOT EXISTS payment_code VARCHAR(64),
+        ADD COLUMN IF NOT EXISTS midtrans_order_id VARCHAR(120),
+        ADD COLUMN IF NOT EXISTS midtrans_transaction_id VARCHAR(120),
+        ADD COLUMN IF NOT EXISTS midtrans_transaction_status VARCHAR(40),
+        ADD COLUMN IF NOT EXISTS qris_url TEXT,
+        ADD COLUMN IF NOT EXISTS qris_string TEXT,
+        ADD COLUMN IF NOT EXISTS qris_expires_at TIMESTAMP WITH TIME ZONE,
+        ADD COLUMN IF NOT EXISTS gateway_mode VARCHAR(20) DEFAULT 'local',
+        ADD COLUMN IF NOT EXISTS reference_number VARCHAR(100);
+    `);
+
+    await pool.query(`
+      UPDATE payments p
+      SET payment_code = 'PAY-' || o.order_number
+      FROM orders o
+      WHERE p.order_id = o.id
+        AND (p.payment_code IS NULL OR p.payment_code = '');
     `);
 
     await pool.query(`

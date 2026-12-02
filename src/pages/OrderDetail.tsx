@@ -9,6 +9,7 @@ import {
   type PaymentMethod,
   type RestaurantSettings,
 } from "../lib/api";
+import ReceiptModal from "../components/ReceiptModal";
 
 const STATUS_STEPS: {
   key: string;
@@ -56,6 +57,7 @@ export default function OrderDetail({ orderId, onBack }: Props) {
   const [order, setOrder] = useState<Order | null>(null);
   const [payMethod, setPayMethod] = useState<PaymentMethod>("QRIS");
   const [processingPay, setProcessingPay] = useState(false);
+  const [showReceipt, setShowReceipt] = useState(false);
   const [settings, setSettings] = useState<RestaurantSettings>(() => getCachedSettings());
 
   useEffect(() => {
@@ -169,7 +171,7 @@ export default function OrderDetail({ orderId, onBack }: Props) {
           <p className="text-dark/40 text-xs mt-0.5 truncate">{order.id}</p>
         </div>
         <button
-          onClick={() => window.print()}
+          onClick={() => setShowReceipt(true)}
           className="flex items-center gap-1.5 border border-beige-dark bg-white text-dark/60 text-xs sm:text-sm font-medium px-3 py-2 rounded-xl hover:bg-beige transition-colors shrink-0"
         >
           <Printer size={14} />
@@ -378,6 +380,10 @@ export default function OrderDetail({ orderId, onBack }: Props) {
           </div>
         </div>
       </div>
+      <ReceiptModal
+        orderId={showReceipt ? order.id : null}
+        onClose={() => setShowReceipt(false)}
+      />
     </div>
   );
 }

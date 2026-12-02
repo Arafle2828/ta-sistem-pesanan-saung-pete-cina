@@ -1,27 +1,19 @@
-import express from "express";
 import http from "http";
 import { Server as SocketIOServer } from "socket.io";
-import cors from "cors";
 import dotenv from "dotenv";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import authRoutes from "./routes/auth.routes.js";
-import menuRoutes from "./routes/menu.routes.js";
-import tableRoutes from "./routes/table.routes.js";
-import orderRoutes from "./routes/order.routes.js";
-import paymentRoutes from "./routes/payment.routes.js";
-import reportRoutes from "./routes/report.routes.js";
-import settingsRoutes from "./routes/settings.routes.js";
+import { createApp } from "./app.js";
 import { ensureTableQrSessionSchema } from "./config/db.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, "../.env") });
 
-const app = express();
+const app = createApp();
 const server = http.createServer(app);
 
-// Inisialisasi Socket.IO untuk pembaruan pesanan real-time
+// Inisialisasi Socket.IO untuk pembaruan pesanan real-time (mode server lokal)
 const io = new SocketIOServer(server, {
   cors: {
     origin: "*",
@@ -30,16 +22,6 @@ const io = new SocketIOServer(server, {
 });
 
 app.set("io", io);
-
-// Middleware
-app.use(cors());
-app.use(express.json());
-
-// Logging sederhana untuk request
-app.use((req, res, next) => {
-  console.log(`[${new Date().toLocaleTimeString()}] ${req.method} ${req.url}`);
-  next();
-});
 
 // Socket.IO Connection Handler
 io.on("connection", (socket) => {
@@ -53,36 +35,6 @@ io.on("connection", (socket) => {
   socket.on("disconnect", () => {
     console.log("🔌 Klien terputus:", socket.id);
   });
-});
-
-// Routes Registrations
-app.use("/api/auth", authRoutes);
-app.use("/api/menus", menuRoutes);
-app.use("/api/tables", tableRoutes);
-app.use("/api/orders", orderRoutes);
-app.use("/api/payments", paymentRoutes);
-app.use("/api/reports", reportRoutes);
-app.use("/api/settings", settingsRoutes);
-
-// Health Check
-app.get("/api/health", (req, res) => {
-  res.json({
-    status: "ok",
-    app: "Saung Pete Cina Backend API",
-    database: process.env.DB_NAME || "db_saoengpetecina",
-    timestamp: new Date().toISOString(),
-  });
-});
-
-// 404 Handler
-app.use((req, res) => {
-  res.status(404).json({ success: false, message: "Endpoint API tidak ditemukan." });
-});
-
-// Error Handler
-app.use((err, req, res, next) => {
-  console.error("Unhandled error:", err);
-  res.status(500).json({ success: false, message: "Terjadi kesalahan internal pada server.", error: err.message });
 });
 
 const PORT = process.env.PORT || 5000;

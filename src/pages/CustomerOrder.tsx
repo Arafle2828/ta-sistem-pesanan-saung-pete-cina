@@ -15,6 +15,14 @@ import {
   ShieldAlert,
   RefreshCw,
   Timer,
+  QrCode,
+  Banknote,
+  CreditCard,
+  Receipt,
+  ExternalLink,
+  Copy,
+  Check,
+  Sparkles,
 } from "lucide-react";
 import {
   CATEGORIES,
@@ -22,10 +30,13 @@ import {
   api,
   getCachedSettings,
   mapDbMenuToUi,
+  mapDbOrderToUi,
   type MenuCategory,
   type MenuItem,
+  type Order,
   type RestaurantSettings,
 } from "../lib/api";
+import ReceiptModal from "../components/ReceiptModal";
 
 interface CartItem {
   item: MenuItem;
@@ -91,9 +102,17 @@ export default function CustomerOrder() {
   const [customerName, setCustomerName] = useState("Pelanggan");
   const [orderType, setOrderType] = useState<"dine-in" | "takeaway">("dine-in");
   const [orderNote, setOrderNote] = useState("");
+  const [selectedPayMethod, setSelectedPayMethod] = useState<"cash" | "qris" | "debit">("cash");
   const [step, setStep] = useState<"menu" | "cart" | "confirm" | "tracking">("menu");
   const [orderStatus, setOrderStatus] = useState(1);
   const [orderNumber, setOrderNumber] = useState("");
+  const [trackedOrder, setTrackedOrder] = useState<Order | null>(null);
+  const [qrisLoading, setQrisLoading] = useState(false);
+  const [checkingPay, setCheckingPay] = useState(false);
+  const [simulatingPay, setSimulatingPay] = useState(false);
+  const [payNotice, setPayNotice] = useState<string | null>(null);
+  const [copiedQris, setCopiedQris] = useState(false);
+  const [showReceipt, setShowReceipt] = useState(false);
   const [activeTableOrder, setActiveTableOrder] = useState<{
     order_number: string;
     status: string;
@@ -211,33 +230,44 @@ export default function CustomerOrder() {
   const isSessionExpired =
     !initializingSession && !lockedByOther && Boolean(sessionExpiresAt) && remainingSeconds <= 0 && step !== "tracking";
 
+  const refreshTrackedOrder = useCallback(async (ordNum: string, checkGateway = false) => {
+    try {
+      if (checkGateway) {
+        await api.checkPaymentStatus(ordNum).catch(() => {});
+      }
+      const res = await api.getOrderDetail(ordNum);
+      if (res.order) {
+        const mapped = mapDbOrderToUi(res.order);
+        setTrackedOrder(mapped);
+        const st = res.order.status;
+        setOrderStatus(DB_STATUS_TO_STEP[st] ?? 1);
+        setActiveTableOrder(
+          st === "completed" || st === "done"
+            ? null
+            : { order_number: ordNum, status: st, customer_name: mapped.customerName }
+        );
+      }
+    } catch {
+      // ignore polling error
+    }
+  }, []);
+
   useEffect(() => {
     if (step !== "tracking" || !orderNumber) return;
     const checkStatus = () => {
-      api
-        .getOrderDetail(orderNumber)
-        .then((res) => {
-          if (res.order?.status) {
-            const st = res.order.status;
-            setOrderStatus(DB_STATUS_TO_STEP[st] ?? 1);
-            setActiveTableOrder(
-              st === "completed" || st === "done"
-                ? null
-                : { order_number: orderNumber, status: st }
-            );
-          }
-        })
-        .catch(() => {});
+      const shouldCheckGateway =
+        trackedOrder?.paymentMethod === "QRIS" && trackedOrder?.paymentStatus !== "paid";
+      refreshTrackedOrder(orderNumber, shouldCheckGateway);
     };
 
     checkStatus();
-    const iv = setInterval(checkStatus, 2500);
+    const iv = setInterval(checkStatus, 3000);
     window.addEventListener("storage", checkStatus);
     return () => {
       clearInterval(iv);
       window.removeEventListener("storage", checkStatus);
     };
-  }, [step, orderNumber]);
+  }, [step, orderNumber, trackedOrder?.paymentMethod, trackedOrder?.paymentStatus, refreshTrackedOrder]);
 
   const filteredMenu = useMemo(
     () =>
@@ -296,6 +326,7 @@ export default function CustomerOrder() {
     }
     setSubmitting(true);
     setOrderError(null);
+    setPayNotice(null);
     try {
       const res = await api.createOrder({
         table_number: tableNumber,
@@ -304,6 +335,7 @@ export default function CustomerOrder() {
         customer_name: customerName.trim() || "Pelanggan",
         order_type: orderType,
         notes: orderNote.trim() || undefined,
+        payment_method: selectedPayMethod,
         items: cart.map(({ item, qty }) => ({
           menu_id: item.id,
           name: item.name,
@@ -312,13 +344,77 @@ export default function CustomerOrder() {
       });
       const ordNum = res.order?.order_number || String(res.order?.id || "");
       setOrderNumber(ordNum);
+      setTrackedOrder(mapDbOrderToUi(res.order));
       setActiveTableOrder({ order_number: ordNum, status: "new", customer_name: customerName });
       setOrderStatus(1);
       setStep("tracking");
+
+      if (selectedPayMethod === "qris" && ordNum) {
+        setQrisLoading(true);
+        try {
+          await api.createQrisPayment(ordNum);
+          await refreshTrackedOrder(ordNum, false);
+        } catch (qErr: any) {
+          setPayNotice(qErr?.message || "Gagal membuat QR QRIS. Silakan coba muat ulang QRIS.");
+        } finally {
+          setQrisLoading(false);
+        }
+      }
     } catch (err: any) {
       setOrderError(err?.message || "Gagal mengirim pesanan ke server. Pastikan server backend aktif.");
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleGenerateQris = async (forceRefresh = false) => {
+    if (!orderNumber) return;
+    setQrisLoading(true);
+    setPayNotice(null);
+    try {
+      const res = await api.createQrisPayment(orderNumber, forceRefresh);
+      if (res.fallback_reason) {
+        setPayNotice("Mode Simulasi QRIS aktif (Midtrans Sandbox belum/tidak merespons).");
+      }
+      await refreshTrackedOrder(orderNumber, false);
+    } catch (err: any) {
+      setPayNotice(err?.message || "Gagal memuat QRIS.");
+    } finally {
+      setQrisLoading(false);
+    }
+  };
+
+  const handleManualCheckPayment = async () => {
+    if (!orderNumber) return;
+    setCheckingPay(true);
+    setPayNotice(null);
+    try {
+      const st = await api.checkPaymentStatus(orderNumber);
+      await refreshTrackedOrder(orderNumber, false);
+      if (st.payment_status === "paid") {
+        setPayNotice("Pembayaran telah terkonfirmasi Lunas!");
+      } else {
+        setPayNotice("Status masih menunggu pembayaran. Selesaikan di aplikasi e-wallet atau validasi di kasir.");
+      }
+    } catch (err: any) {
+      setPayNotice(err?.message || "Gagal memeriksa status pembayaran.");
+    } finally {
+      setCheckingPay(false);
+    }
+  };
+
+  const handleSimulateQris = async () => {
+    if (!orderNumber) return;
+    setSimulatingPay(true);
+    setPayNotice(null);
+    try {
+      await api.simulateQrisPayment(orderNumber);
+      await refreshTrackedOrder(orderNumber, false);
+      setPayNotice("Simulasi pembayaran QRIS sukses! Status pesanan kini Lunas.");
+    } catch (err: any) {
+      setPayNotice(err?.message || "Gagal mensimulasikan pembayaran QRIS.");
+    } finally {
+      setSimulatingPay(false);
     }
   };
 
@@ -820,20 +916,107 @@ export default function CustomerOrder() {
                   <span className="font-bold text-primary text-lg">{formatRp(cartTotal)}</span>
                 </div>
               </div>
-              <div className="bg-gold/10 border border-gold/30 rounded-2xl p-4 text-xs text-wood leading-relaxed">
-                <p className="font-semibold mb-1">Pembayaran di Kasir</p>
-                <p className="text-dark/60">
-                  Kami menerima{" "}
-                  <strong>
-                    {activePaymentNames.length > 0
-                      ? activePaymentNames.join(", ")
-                      : "Cash, Debit, QRIS"}
-                  </strong>
-                  . Tagihan akan diberikan setelah makan.
+              {/* Pilihan Metode Pembayaran */}
+              <div className="bg-white rounded-2xl border border-beige-dark p-4 space-y-2.5">
+                <p className="text-xs font-bold text-dark uppercase tracking-wide">
+                  Pilih Metode Pembayaran
                 </p>
-                {settings.enable_qris && settings.qris_merchant_name && (
-                  <p className="text-[11px] text-dark/50 mt-1">
-                    Merchant QRIS: <strong>{settings.qris_merchant_name}</strong>
+                <div className="space-y-2">
+                  {settings.enable_cash && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedPayMethod("cash")}
+                      className={`w-full text-left p-3 rounded-xl border transition-all flex items-start gap-3 ${
+                        selectedPayMethod === "cash"
+                          ? "border-primary bg-primary/5 ring-2 ring-primary/15"
+                          : "border-beige-dark hover:border-primary/40"
+                      }`}
+                    >
+                      <div
+                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                          selectedPayMethod === "cash"
+                            ? "bg-primary text-white"
+                            : "bg-beige text-dark/60"
+                        }`}
+                      >
+                        <Banknote size={17} />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-bold text-dark">Tunai (Bayar di Kasir)</p>
+                        <p className="text-[11px] text-dark/55 leading-snug mt-0.5">
+                          Dapatkan <strong>QR Code Pembayaran</strong> untuk dibawa & ditunjukkan
+                          saat membayar di meja kasir.
+                        </p>
+                      </div>
+                    </button>
+                  )}
+
+                  {settings.enable_qris && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedPayMethod("qris")}
+                      className={`w-full text-left p-3 rounded-xl border transition-all flex items-start gap-3 ${
+                        selectedPayMethod === "qris"
+                          ? "border-primary bg-primary/5 ring-2 ring-primary/15"
+                          : "border-beige-dark hover:border-primary/40"
+                      }`}
+                    >
+                      <div
+                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                          selectedPayMethod === "qris"
+                            ? "bg-primary text-white"
+                            : "bg-beige text-dark/60"
+                        }`}
+                      >
+                        <QrCode size={17} />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <p className="text-sm font-bold text-dark">QRIS (Bayar di Meja)</p>
+                          <span className="text-[10px] font-bold bg-success/15 text-success px-1.5 py-0.5 rounded-full">
+                            Instan
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-dark/55 leading-snug mt-0.5">
+                          Scan QRIS langsung via GoPay, OVO, DANA, ShopeePay, atau m-Banking —
+                          pelunasan tervalidasi otomatis & di kasir.
+                        </p>
+                      </div>
+                    </button>
+                  )}
+
+                  {settings.enable_debit && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedPayMethod("debit")}
+                      className={`w-full text-left p-3 rounded-xl border transition-all flex items-start gap-3 ${
+                        selectedPayMethod === "debit"
+                          ? "border-primary bg-primary/5 ring-2 ring-primary/15"
+                          : "border-beige-dark hover:border-primary/40"
+                      }`}
+                    >
+                      <div
+                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                          selectedPayMethod === "debit"
+                            ? "bg-primary text-white"
+                            : "bg-beige text-dark/60"
+                        }`}
+                      >
+                        <CreditCard size={17} />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-bold text-dark">Kartu Debit / EDC (di Kasir)</p>
+                        <p className="text-[11px] text-dark/55 leading-snug mt-0.5">
+                          Dapatkan <strong>QR Code Tagihan</strong> untuk dibayar menggunakan mesin
+                          EDC di kasir.
+                        </p>
+                      </div>
+                    </button>
+                  )}
+                </div>
+                {activePaymentNames.length === 0 && (
+                  <p className="text-[11px] text-dark/50">
+                    Pembayaran dilakukan di kasir setelah pesanan dibuat.
                   </p>
                 )}
               </div>
@@ -849,108 +1032,371 @@ export default function CustomerOrder() {
                 disabled={submitting}
                 className="w-full bg-primary text-white font-bold py-4 rounded-2xl text-sm hover:bg-primary-deep transition-colors shadow-lg shadow-primary/30 disabled:opacity-50"
               >
-                {submitting ? "Mengirim Pesanan..." : "Kirim Pesanan Sekarang"}
+                {submitting
+                  ? "Mengirim Pesanan..."
+                  : selectedPayMethod === "qris"
+                  ? "Pesan & Tampilkan QRIS"
+                  : "Pesan & Dapatkan QR Pembayaran"}
               </button>
             </div>
           </div>
         )}
 
-        {step === "tracking" && (
-          <div className="flex-1 overflow-y-auto flex flex-col items-center px-6 py-8">
-            <div className="w-16 h-16 rounded-2xl bg-success/10 flex items-center justify-center mb-4">
-              <CheckCircle2 size={32} className="text-success" />
-            </div>
-            <h2 className="font-bold text-dark text-xl text-center mb-1">Pesanan Diterima!</h2>
-            <p className="text-dark/50 text-sm text-center mb-2">Nomor pesanan Anda</p>
-            <div className="bg-primary text-white rounded-2xl px-6 py-2 mb-6">
-              <span className="text-xl font-bold tracking-widest">{orderNumber}</span>
-            </div>
-            <div className="w-full bg-white rounded-2xl border border-beige-dark p-5 space-y-4">
-              <h3 className="font-bold text-dark text-sm">Status Pesanan</h3>
-              {STATUS_STEPS.map((s, i) => {
-                const done = i < orderStatus;
-                const active =
-                  i === orderStatus - 1 ||
-                  (orderStatus >= STATUS_STEPS.length && i === STATUS_STEPS.length - 1);
-                return (
-                  <div key={s.key} className="flex items-center gap-3">
-                    <div
-                      className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-all ${
-                        done || active ? "bg-primary text-white" : "bg-beige-dark text-dark/30"
-                      } ${active ? "ring-4 ring-primary/20 scale-110" : ""}`}
+        {step === "tracking" && (() => {
+          const isPaid = trackedOrder?.paymentStatus === "paid";
+          const currentMethod = trackedOrder?.paymentMethod || (
+            selectedPayMethod === "qris"
+              ? "QRIS"
+              : selectedPayMethod === "debit"
+              ? "Debit"
+              : "Cash"
+          );
+          const paymentCode = trackedOrder?.paymentCode || `PAY-${orderNumber}`;
+          const trackedTotal = trackedOrder?.total || cartTotal;
+          const displayItems =
+            trackedOrder && trackedOrder.items.length > 0
+              ? trackedOrder.items
+              : cart.map(({ item, qty }) => ({
+                  name: item.name,
+                  qty,
+                  price: item.price,
+                }));
+          const cashQrImgUrl = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=10&data=${encodeURIComponent(
+            paymentCode
+          )}`;
+
+          return (
+            <div className="flex-1 overflow-y-auto flex flex-col items-center px-5 py-6">
+              <div
+                className={`w-14 h-14 rounded-2xl flex items-center justify-center mb-3 ${
+                  isPaid ? "bg-success/15" : "bg-primary/10"
+                }`}
+              >
+                <CheckCircle2
+                  size={28}
+                  className={isPaid ? "text-success" : "text-primary"}
+                />
+              </div>
+              <h2 className="font-bold text-dark text-lg text-center">
+                {isPaid ? "Pembayaran Lunas!" : "Pesanan Diterima!"}
+              </h2>
+              <p className="text-dark/50 text-xs text-center mt-0.5 mb-2">
+                Nomor pesanan Anda
+              </p>
+              <div className="bg-primary text-white rounded-2xl px-5 py-2 mb-4">
+                <span className="text-lg font-bold tracking-widest">{orderNumber}</span>
+              </div>
+
+              {/* Kartu Pembayaran & QR Code */}
+              <div className="w-full bg-white rounded-2xl border border-beige-dark p-4 mb-4 space-y-3 shadow-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-dark uppercase tracking-wide flex items-center gap-1.5">
+                    {currentMethod === "QRIS" ? (
+                      <QrCode size={14} className="text-primary" />
+                    ) : currentMethod === "Debit" ? (
+                      <CreditCard size={14} className="text-primary" />
+                    ) : (
+                      <Banknote size={14} className="text-primary" />
+                    )}
+                    Pembayaran {currentMethod === "Cash" ? "Tunai" : currentMethod}
+                  </span>
+                  <span
+                    className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
+                      isPaid
+                        ? "bg-success/15 text-success"
+                        : "bg-gold/15 text-wood"
+                    }`}
+                  >
+                    {isPaid ? "LUNAS" : "MENUNGGU BAYAR"}
+                  </span>
+                </div>
+
+                {isPaid ? (
+                  <div className="bg-success/10 border border-success/25 rounded-xl p-3.5 text-center space-y-2">
+                    <p className="text-xs font-bold text-success">
+                      Terima kasih! Pembayaran Anda sebesar {formatRp(trackedTotal)} telah
+                      tervalidasi lunas.
+                    </p>
+                    {trackedOrder && (trackedOrder.changeAmount || 0) > 0 && (
+                      <p className="text-xs text-dark/70">
+                        Kembalian Tunai:{" "}
+                        <strong>{formatRp(trackedOrder.changeAmount || 0)}</strong>
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setShowReceipt(true)}
+                      className="w-full mt-1 inline-flex items-center justify-center gap-1.5 bg-primary text-white text-xs font-bold py-2.5 px-4 rounded-xl hover:bg-primary-deep transition-colors"
                     >
-                      <s.icon size={15} />
-                    </div>
-                    <div className="flex-1">
-                      <p
-                        className={`text-sm font-semibold ${
-                          done || active ? "text-dark" : "text-dark/30"
-                        }`}
-                      >
-                        {s.label}
+                      <Receipt size={14} />
+                      Lihat & Cetak Struk Digital
+                    </button>
+                  </div>
+                ) : currentMethod === "QRIS" ? (
+                  <div className="space-y-3">
+                    <div className="bg-beige/60 rounded-xl p-3 text-center border border-beige-dark">
+                      <div className="flex items-center justify-between text-[11px] text-dark/60 mb-2">
+                        <span className="font-bold text-dark truncate">
+                          {settings.qris_merchant_name || "SAUNG PETE CINA - QRIS"}
+                        </span>
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
+                            trackedOrder?.gatewayMode === "simulation"
+                              ? "bg-gold/20 text-wood"
+                              : "bg-primary/15 text-primary"
+                          }`}
+                        >
+                          {trackedOrder?.gatewayMode === "simulation"
+                            ? "Simulasi QRIS"
+                            : "Midtrans Sandbox"}
+                        </span>
+                      </div>
+
+                      {qrisLoading ? (
+                        <div className="h-52 flex flex-col items-center justify-center text-xs text-dark/50 gap-2">
+                          <RefreshCw size={22} className="animate-spin text-primary" />
+                          <span>Menyiapkan QR Code QRIS...</span>
+                        </div>
+                      ) : trackedOrder?.qrisUrl ? (
+                        <img
+                          src={trackedOrder.qrisUrl}
+                          alt="QR Code QRIS"
+                          className="w-52 h-52 mx-auto rounded-xl bg-white p-2 border border-beige-dark shadow-xs object-contain"
+                        />
+                      ) : (
+                        <div className="py-6 space-y-2">
+                          <p className="text-xs text-dark/50">QRIS belum dimuat.</p>
+                          <button
+                            type="button"
+                            onClick={() => handleGenerateQris(false)}
+                            className="bg-primary text-white text-xs font-bold px-4 py-2 rounded-xl"
+                          >
+                            Muat QR Code QRIS
+                          </button>
+                        </div>
+                      )}
+
+                      <p className="text-lg font-extrabold text-primary mt-2.5">
+                        {formatRp(trackedTotal)}
+                      </p>
+                      <p className="text-[11px] text-dark/55 mt-0.5 leading-snug">
+                        Scan QRIS ini menggunakan GoPay, OVO, DANA, ShopeePay, atau Mobile Banking
+                        Anda, lalu pelunasan akan tervalidasi otomatis & di kasir.
                       </p>
                     </div>
-                    {active && (
-                      <div className="flex gap-0.5">
-                        {[0, 1, 2].map((d) => (
-                          <div
-                            key={d}
-                            className="w-1.5 h-1.5 rounded-full bg-primary animate-bounce"
-                            style={{ animationDelay: `${d * 150}ms` }}
-                          />
-                        ))}
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={handleManualCheckPayment}
+                        disabled={checkingPay}
+                        className="inline-flex items-center justify-center gap-1.5 bg-primary text-white text-xs font-bold py-2.5 px-3 rounded-xl hover:bg-primary-deep transition-colors disabled:opacity-50"
+                      >
+                        <RefreshCw size={13} className={checkingPay ? "animate-spin" : ""} />
+                        {checkingPay ? "Mengecek..." : "Cek Status"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleGenerateQris(true)}
+                        disabled={qrisLoading}
+                        className="inline-flex items-center justify-center gap-1.5 bg-beige text-dark/70 text-xs font-semibold py-2.5 px-3 rounded-xl hover:bg-beige-dark transition-colors disabled:opacity-50"
+                      >
+                        <QrCode size={13} />
+                        Muat Ulang QR
+                      </button>
+                    </div>
+
+                    {/* Bantu Pengujian Sandbox / Mode Simulasi */}
+                    {trackedOrder?.gatewayMode === "simulation" ? (
+                      <button
+                        type="button"
+                        onClick={handleSimulateQris}
+                        disabled={simulatingPay}
+                        className="w-full inline-flex items-center justify-center gap-1.5 bg-success/15 text-success border border-success/30 text-xs font-bold py-2.5 px-3 rounded-xl hover:bg-success/20 transition-colors disabled:opacity-50"
+                      >
+                        <Sparkles size={13} />
+                        {simulatingPay
+                          ? "Memproses Simulasi..."
+                          : "Simulasi Bayar QRIS Sukses (Mode Demo)"}
+                      </button>
+                    ) : trackedOrder?.qrisUrl ? (
+                      <div className="bg-primary/5 border border-primary/15 rounded-xl p-2.5 space-y-1.5 text-[11px]">
+                        <p className="font-semibold text-primary">Uji Pembayaran Midtrans Sandbox:</p>
+                        <div className="flex items-center gap-1.5">
+                          <a
+                            href="https://simulator.sandbox.midtrans.com/qris/index"
+                            target="_blank"
+                            rel="noreferrer"
+                            className="flex-1 inline-flex items-center justify-center gap-1 bg-white border border-primary/25 text-primary font-semibold py-1.5 px-2 rounded-lg hover:bg-primary/5"
+                          >
+                            <ExternalLink size={11} />
+                            Buka Simulator Midtrans
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(
+                                trackedOrder.qrisUrl || trackedOrder.qrisString || ""
+                              );
+                              setCopiedQris(true);
+                              setTimeout(() => setCopiedQris(false), 1500);
+                            }}
+                            className="inline-flex items-center gap-1 bg-white border border-beige-dark text-dark/70 font-semibold py-1.5 px-2.5 rounded-lg"
+                          >
+                            {copiedQris ? <Check size={11} /> : <Copy size={11} />}
+                            {copiedQris ? "Disalin" : "Salin URL QR"}
+                          </button>
+                        </div>
                       </div>
-                    )}
-                    {done && i < orderStatus - 1 && (
-                      <CheckCircle2 size={16} className="text-success" />
+                    ) : null}
+
+                    {payNotice && (
+                      <p className="text-[11px] text-center font-medium text-wood bg-gold/10 rounded-xl px-3 py-2">
+                        {payNotice}
+                      </p>
                     )}
                   </div>
-                );
-              })}
-            </div>
-            {cart.length > 0 && (
-              <div className="mt-4 w-full bg-white rounded-2xl border border-beige-dark p-4">
-                <h3 className="font-bold text-dark text-sm mb-2">Ringkasan Pesanan</h3>
-                {cart.map(({ item, qty }) => (
-                  <div key={item.id} className="flex justify-between text-sm py-1">
-                    <span className="text-dark/70">
-                      {item.name} ×{qty}
-                    </span>
-                    <span className="font-medium text-dark">{formatRp(item.price * qty)}</span>
+                ) : (
+                  /* Metode Tunai / Debit: QR Code Tagihan untuk dibawa ke Kasir */
+                  <div className="space-y-3">
+                    <div className="bg-beige/60 rounded-xl p-3.5 text-center border border-beige-dark">
+                      <p className="text-xs font-bold text-dark mb-2">
+                        QR Code Pembayaran Kasir
+                      </p>
+                      <img
+                        src={cashQrImgUrl}
+                        alt={`QR Pembayaran ${paymentCode}`}
+                        className="w-48 h-48 mx-auto rounded-xl bg-white p-2 border border-beige-dark shadow-xs"
+                      />
+                      <div className="mt-2.5 inline-block bg-white border border-beige-dark rounded-lg px-3 py-1">
+                        <span className="font-mono text-xs font-bold text-dark tracking-wider">
+                          {paymentCode}
+                        </span>
+                      </div>
+                      <p className="text-lg font-extrabold text-primary mt-2">
+                        {formatRp(trackedTotal)}
+                      </p>
+                      <p className="text-[11px] text-dark/60 mt-1 leading-snug">
+                        Bawa & tunjukkan <strong>QR Code Pembayaran</strong> ini ke meja Kasir
+                        untuk melakukan pembayaran{" "}
+                        <strong>{currentMethod === "Debit" ? "Debit / EDC" : "Tunai"}</strong>.
+                      </p>
+                    </div>
+
+                    {settings.enable_qris && (
+                      <button
+                        type="button"
+                        onClick={() => handleGenerateQris(false)}
+                        disabled={qrisLoading}
+                        className="w-full inline-flex items-center justify-center gap-1.5 bg-primary/10 text-primary text-xs font-bold py-2.5 px-3 rounded-xl hover:bg-primary/15 transition-colors"
+                      >
+                        <QrCode size={13} />
+                        {qrisLoading ? "Menyiapkan QRIS..." : "Ingin Bayar Langsung via QRIS?"}
+                      </button>
+                    )}
                   </div>
-                ))}
-                <div className="border-t border-beige-dark mt-2 pt-2 flex justify-between">
-                  <span className="font-bold text-dark text-sm">Total</span>
-                  <span className="font-bold text-primary">{formatRp(cartTotal)}</span>
-                </div>
+                )}
               </div>
-            )}
-            {lockedByOther ? (
-              <button
-                onClick={() => setStep("menu")}
-                className="mt-5 w-full border border-primary text-primary font-semibold py-3 rounded-2xl text-sm hover:bg-primary/5 transition-colors"
-              >
-                Kembali ke Info Meja
-              </button>
-            ) : (
-              <button
-                onClick={async () => {
-                  await initOrRenewSession(true);
-                  setCart([]);
-                  setStep("menu");
-                  setOrderStatus(1);
-                  setOrderNote("");
-                }}
-                className="mt-5 w-full border border-primary text-primary font-semibold py-3 rounded-2xl text-sm hover:bg-primary/5 transition-colors"
-              >
-                Tambah Pesanan Lagi (+{sessionDurationMinutes} Menit Sesi)
-              </button>
-            )}
-          </div>
-        )}
+
+              {/* Status Masak Dapur */}
+              <div className="w-full bg-white rounded-2xl border border-beige-dark p-4 space-y-3.5">
+                <h3 className="font-bold text-dark text-sm">Status Pesanan Dapur</h3>
+                {STATUS_STEPS.map((s, i) => {
+                  const done = i < orderStatus;
+                  const active =
+                    i === orderStatus - 1 ||
+                    (orderStatus >= STATUS_STEPS.length && i === STATUS_STEPS.length - 1);
+                  return (
+                    <div key={s.key} className="flex items-center gap-3">
+                      <div
+                        className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-all ${
+                          done || active ? "bg-primary text-white" : "bg-beige-dark text-dark/30"
+                        } ${active ? "ring-4 ring-primary/20 scale-110" : ""}`}
+                      >
+                        <s.icon size={15} />
+                      </div>
+                      <div className="flex-1">
+                        <p
+                          className={`text-sm font-semibold ${
+                            done || active ? "text-dark" : "text-dark/30"
+                          }`}
+                        >
+                          {s.label}
+                        </p>
+                      </div>
+                      {active && (
+                        <div className="flex gap-0.5">
+                          {[0, 1, 2].map((d) => (
+                            <div
+                              key={d}
+                              className="w-1.5 h-1.5 rounded-full bg-primary animate-bounce"
+                              style={{ animationDelay: `${d * 150}ms` }}
+                            />
+                          ))}
+                        </div>
+                      )}
+                      {done && i < orderStatus - 1 && (
+                        <CheckCircle2 size={16} className="text-success" />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {displayItems.length > 0 && (
+                <div className="mt-4 w-full bg-white rounded-2xl border border-beige-dark p-4">
+                  <h3 className="font-bold text-dark text-sm mb-2">Ringkasan Pesanan</h3>
+                  {displayItems.map((it, idx) => (
+                    <div key={idx} className="flex justify-between text-sm py-1">
+                      <span className="text-dark/70">
+                        {it.name} ×{it.qty}
+                      </span>
+                      <span className="font-medium text-dark">
+                        {formatRp(it.price * it.qty)}
+                      </span>
+                    </div>
+                  ))}
+                  <div className="border-t border-beige-dark mt-2 pt-2 flex justify-between">
+                    <span className="font-bold text-dark text-sm">Total</span>
+                    <span className="font-bold text-primary">{formatRp(trackedTotal)}</span>
+                  </div>
+                </div>
+              )}
+
+              {lockedByOther ? (
+                <button
+                  onClick={() => setStep("menu")}
+                  className="mt-4 w-full border border-primary text-primary font-semibold py-3 rounded-2xl text-sm hover:bg-primary/5 transition-colors"
+                >
+                  Kembali ke Info Meja
+                </button>
+              ) : (
+                <button
+                  onClick={async () => {
+                    await initOrRenewSession(true);
+                    setCart([]);
+                    setTrackedOrder(null);
+                    setPayNotice(null);
+                    setStep("menu");
+                    setOrderStatus(1);
+                    setOrderNote("");
+                  }}
+                  className="mt-4 w-full border border-primary text-primary font-semibold py-3 rounded-2xl text-sm hover:bg-primary/5 transition-colors"
+                >
+                  Tambah Pesanan Lagi (+{sessionDurationMinutes} Menit Sesi)
+                </button>
+              )}
+            </div>
+          );
+        })()}
           </>
         )}
       </div>
+
+      <ReceiptModal
+        orderId={showReceipt ? orderNumber : null}
+        onClose={() => setShowReceipt(false)}
+      />
     </div>
   );
 }
