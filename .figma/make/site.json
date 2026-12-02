@@ -1,5 +1,7 @@
 {
-  "description": "Create and manage interactive mockups for web and mobile applications, enabling designers and developers to visualize and refine their ideas effectively.",
+  "title": "Saung Pete Cina - Sistem Pemesanan & Kasir",
+  "language": "id",
+  "description": "Sistem Informasi Pemesanan QR Meja, Monitor Dapur, dan Kasir Rumah Makan Saung Pete Cina.",
   "robots": {
     "index": false
   },

@@ -39,6 +39,9 @@ body {
 }
 
 @media print {
+  @page {
+    margin: 0;
+  }
   body * {
     visibility: hidden;
   }
@@ -71,6 +74,7 @@ body {
     box-shadow: none !important;
     width: 80mm !important;
     max-width: 100% !important;
+    padding: 8mm 6mm !important;
   }
   .no-print {
     display: none !important;

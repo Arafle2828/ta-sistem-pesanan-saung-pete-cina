@@ -65,6 +65,17 @@ export default function ReceiptModal({ orderId, onClose }: ReceiptModalProps) {
     return "QRIS";
   };
 
+  const handlePrint = () => {
+    const prevTitle = document.title;
+    document.title = receipt?.order_number
+      ? `Struk ${receipt.order_number} - ${restName}`
+      : `Struk Pembayaran - ${restName}`;
+    window.print();
+    setTimeout(() => {
+      document.title = prevTitle;
+    }, 300);
+  };
+
   return (
     <div className="fixed inset-0 z-50 bg-dark/60 backdrop-blur-xs flex items-center justify-center p-4 receipt-print-overlay">
       <div className="bg-white rounded-2xl border border-beige-dark shadow-2xl w-full max-w-md max-h-[92vh] flex flex-col overflow-hidden receipt-print-container">
@@ -74,7 +85,7 @@ export default function ReceiptModal({ orderId, onClose }: ReceiptModalProps) {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => window.print()}
+              onClick={handlePrint}
               disabled={loading || !receipt}
               className="inline-flex items-center gap-1.5 bg-primary text-white text-xs font-bold px-3 py-1.5 rounded-xl hover:bg-primary-deep transition-colors disabled:opacity-50"
             >
