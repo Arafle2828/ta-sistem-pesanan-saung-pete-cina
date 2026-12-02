@@ -144,3 +144,8 @@
 *.stl                filter=lfs diff=lfs merge=lfs -text
 *.nc                 filter=lfs diff=lfs merge=lfs -text
 *.mat                filter=lfs diff=lfs merge=lfs -text
+
+# ---------------------------------------------------------------------------
+# Web Public Assets (simpan langsung di Git biasa agar Vercel menyajikan file asli tanpa Git LFS)
+# ---------------------------------------------------------------------------
+public/images/**     !filter !diff !merge -text
