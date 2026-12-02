@@ -130,7 +130,7 @@ export default function OrderMonitor() {
     const iv = setInterval(() => {
       loadData();
       setNow(new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }));
-    }, 3000);
+    }, 5000);
 
     const onStorage = () => loadData();
     window.addEventListener("storage", onStorage);

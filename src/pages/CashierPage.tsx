@@ -134,7 +134,6 @@ export default function CashierPage({ standalone = false }: CashierPageProps) {
   }, []);
 
   useEffect(() => {
-    loadData();
     api
       .getSettings()
       .then((r) => {
@@ -153,8 +152,11 @@ export default function CashierPage({ standalone = false }: CashierPageProps) {
         if (Array.isArray(r.menus)) setMenus(r.menus.map(mapDbMenuToUi));
       })
       .catch(() => {});
+  }, []);
 
-    const refreshMs = Math.max(3000, (settings.auto_refresh_seconds || 5) * 1000);
+  useEffect(() => {
+    loadData();
+    const refreshMs = Math.max(5000, (settings.auto_refresh_seconds || 5) * 1000);
     const iv = setInterval(loadData, refreshMs);
     return () => clearInterval(iv);
   }, [loadData, settings.auto_refresh_seconds]);

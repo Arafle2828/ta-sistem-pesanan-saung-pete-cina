@@ -54,11 +54,13 @@ export function createApp(io = null) {
     });
   });
 
-  // Pastikan skema tabel & pengaturan sudah siap (jalan sekali per cold start)
-  app.use("/api", async (req, res, next) => {
-    await ensureSchemaOnce();
-    next();
-  });
+  // Auto-migrasi ringan hanya untuk dev lokal; di Vercel skema sudah dimigrasi via Supabase SQL
+  if (!process.env.VERCEL) {
+    app.use("/api", async (req, res, next) => {
+      await ensureSchemaOnce();
+      next();
+    });
+  }
 
   // Routes Registrations
   app.use("/api/auth", authRoutes);

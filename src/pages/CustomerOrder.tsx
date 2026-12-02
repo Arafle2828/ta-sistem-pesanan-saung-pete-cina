@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useCallback } from "react";
+import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { useParams } from "react-router-dom";
 import {
   ShoppingCart,
@@ -120,6 +120,9 @@ export default function CustomerOrder() {
   } | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  const tableNumberRef = useRef(tableNumber);
+  tableNumberRef.current = tableNumber;
+
   const initOrRenewSession = useCallback(
     async (renew = false) => {
       setInitializingSession(true);
@@ -128,7 +131,7 @@ export default function CustomerOrder() {
         const storageKey = getSessionStorageKey(urlParams.qrToken, urlParams.tableParam);
         const savedToken =
           localStorage.getItem(storageKey) ||
-          localStorage.getItem(`spc_session_table_${tableNumber}`);
+          localStorage.getItem(`spc_session_table_${tableNumberRef.current}`);
 
         const res = await api.initTableSession({
           qr_token: urlParams.qrToken,
@@ -177,7 +180,7 @@ export default function CustomerOrder() {
         setInitializingSession(false);
       }
     },
-    [urlParams.qrToken, urlParams.tableParam, tableNumber]
+    [urlParams.qrToken, urlParams.tableParam]
   );
 
   useEffect(() => {
@@ -208,11 +211,13 @@ export default function CustomerOrder() {
         if (active) setLoadingMenus(false);
       });
 
-    initOrRenewSession(false);
-
     return () => {
       active = false;
     };
+  }, []);
+
+  useEffect(() => {
+    initOrRenewSession(false);
   }, [initOrRenewSession]);
 
   // Countdown timer untuk batas waktu maksimal pemesanan di meja (15 menit)
@@ -632,6 +637,7 @@ export default function CustomerOrder() {
                         src={item.image}
                         alt={item.name}
                         loading="lazy"
+                        decoding="async"
                         className="w-full h-36 object-cover bg-beige-dark"
                       />
                     ) : (

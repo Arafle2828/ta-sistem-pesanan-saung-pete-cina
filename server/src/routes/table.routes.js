@@ -5,8 +5,15 @@ import { authenticate, requireRole } from "../middleware/auth.js";
 
 const router = express.Router();
 
+let lastTableCleanupAt = 0;
+
 // Helper untuk membersihkan sesi meja yang sudah kedaluwarsa dan tidak punya pesanan aktif
-async function cleanupExpiredTableSessions(clientOrPool = pool) {
+async function cleanupExpiredTableSessions(clientOrPool = pool, force = true) {
+  const now = Date.now();
+  if (!force && now - lastTableCleanupAt < 15000) {
+    return;
+  }
+  lastTableCleanupAt = now;
   await clientOrPool.query(`
     UPDATE tables t
     SET active_session_token = NULL,
@@ -26,7 +33,7 @@ async function cleanupExpiredTableSessions(clientOrPool = pool) {
 // 1. Ambil Semua Meja beserta jumlah pesanan aktif & status sesi di masing-masing meja
 router.get("/", async (req, res) => {
   try {
-    await cleanupExpiredTableSessions();
+    await cleanupExpiredTableSessions(pool, false);
 
     const result = await query(`
       SELECT t.id,
