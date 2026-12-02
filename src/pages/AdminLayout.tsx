@@ -17,7 +17,7 @@ import {
   Copy,
   Check,
   Timer,
-  Menu,
+  LayoutGrid,
   X,
   CreditCard,
 } from "lucide-react";
@@ -567,23 +567,38 @@ const MOBILE_BOTTOM_NAV: {
   id: AdminPage;
   shortLabel: string;
   icon: React.ComponentType<{ size?: number; className?: string }>;
+  tabletOnly?: boolean;
 }[] = [
   { id: "dashboard", shortLabel: "Dashboard", icon: LayoutDashboard },
   { id: "cashier", shortLabel: "Kasir", icon: CreditCard },
   { id: "orders", shortLabel: "Pesanan", icon: ShoppingBag },
   { id: "tables", shortLabel: "Meja QR", icon: QrCode },
-  { id: "report", shortLabel: "Laporan", icon: BarChart3 },
+  { id: "menu", shortLabel: "Menu", icon: UtensilsCrossed, tabletOnly: true },
+  { id: "report", shortLabel: "Laporan", icon: BarChart3, tabletOnly: true },
+];
+
+const MORE_SHEET_ITEMS: {
+  id: AdminPage;
+  label: string;
+  icon: React.ComponentType<{ size?: number; className?: string }>;
+}[] = [
+  { id: "menu", label: "Menu", icon: UtensilsCrossed },
+  { id: "categories", label: "Kategori", icon: Tag },
+  { id: "report", label: "Laporan", icon: BarChart3 },
+  { id: "users", label: "Pengguna", icon: Users },
+  { id: "settings", label: "Pengaturan", icon: Settings },
 ];
 
 export default function AdminLayout() {
   const navigate = useNavigate();
   const [page, setPage] = useState<AdminPage>("dashboard");
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
-  const [sidebarOpen, setSidebarOpen] = useState<boolean>(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState<boolean>(false);
   const [settings, setSettings] = useState<RestaurantSettings>(() => getCachedSettings());
   const currentUser = api.getCurrentUser();
 
   const handleLogout = () => {
+    setMoreMenuOpen(false);
     api.logout();
     navigate("/login", { replace: true });
   };
@@ -610,7 +625,7 @@ export default function AdminLayout() {
   const handleSelectNav = (targetPage: AdminPage) => {
     setPage(targetPage);
     setSelectedOrderId(null);
-    setSidebarOpen(false);
+    setMoreMenuOpen(false);
   };
 
   const displayName = currentUser?.name || settings.admin_display_name || "Pemilik Saung";
@@ -621,10 +636,13 @@ export default function AdminLayout() {
     .map((w) => w[0]?.toUpperCase())
     .join("");
 
-  const activeNavLabel =
-    selectedOrderId
-      ? `Detail Pesanan`
-      : NAV_ITEMS.find((i) => i.id === page)?.label || "Dashboard";
+  const activeNavLabel = selectedOrderId
+    ? "Detail Pesanan"
+    : NAV_ITEMS.find((i) => i.id === page)?.label || "Dashboard";
+
+  const isAlwaysMoreActive =
+    !selectedOrderId && ["categories", "users", "settings"].includes(page);
+  const isMobileOnlyMoreActive = !selectedOrderId && ["menu", "report"].includes(page);
 
   const renderContent = () => {
     if (selectedOrderId) {
@@ -654,72 +672,42 @@ export default function AdminLayout() {
 
   return (
     <div className="h-full flex flex-col lg:flex-row overflow-hidden bg-beige">
-      {/* Mobile & Tablet Top Header (< lg) */}
-      <header className="lg:hidden bg-primary-deep text-white px-4 py-3 flex items-center justify-between gap-3 shrink-0 border-b border-white/10 z-30">
-        <div className="flex items-center gap-3 min-w-0">
-          <button
-            type="button"
-            onClick={() => setSidebarOpen(true)}
-            aria-label="Buka Menu Navigasi"
-            className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/15 flex items-center justify-center text-white shrink-0 transition-colors"
-          >
-            <Menu size={18} />
-          </button>
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-primary flex items-center justify-center shrink-0">
-              <UtensilsCrossed size={15} className="text-white" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-white font-bold text-xs sm:text-sm leading-tight truncate">
-                {settings.restaurant_name || "Saung Pete Cina"}
-              </p>
-              <p className="text-soft-green text-[11px] font-medium truncate">
-                {activeNavLabel}
-              </p>
-            </div>
+      {/* Clean Mobile & Tablet Top Header (< lg) — tanpa burger kiri atas */}
+      <header className="lg:hidden bg-primary-deep text-white px-4 py-2.5 flex items-center justify-between gap-3 shrink-0 border-b border-white/10 z-30">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-8 h-8 rounded-xl bg-primary flex items-center justify-center shrink-0">
+            <UtensilsCrossed size={15} className="text-white" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-white font-bold text-sm leading-tight truncate">
+              {settings.restaurant_name || "Saung Pete Cina"}
+            </p>
+            <p className="text-soft-green text-[11px] font-medium leading-tight truncate">
+              {activeNavLabel}
+            </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => handleSelectNav("settings")}
-            title="Pengaturan"
-            className="flex items-center gap-2 bg-white/10 hover:bg-white/15 px-2.5 py-1.5 rounded-xl transition-colors shrink-0"
-          >
-            <div className="w-6 h-6 rounded-full bg-primary flex items-center justify-center">
-              <span className="text-white text-[10px] font-bold">{adminInitials || "SP"}</span>
-            </div>
-            <Settings size={14} className="text-white/70" />
-          </button>
-          <button
-            type="button"
-            onClick={handleLogout}
-            title="Keluar (Logout)"
-            aria-label="Keluar (Logout)"
-            className="w-9 h-9 rounded-xl bg-white/10 hover:bg-danger/80 flex items-center justify-center text-white/80 hover:text-white transition-colors shrink-0"
-          >
-            <LogOut size={15} />
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => setMoreMenuOpen((prev) => !prev)}
+          title="Akun & Menu Lainnya"
+          aria-label="Akun & Menu Lainnya"
+          className="flex items-center gap-2 p-1 sm:pl-1 sm:pr-3 sm:py-1 rounded-full bg-white/10 hover:bg-white/15 transition-colors shrink-0"
+        >
+          <div className="w-7 h-7 rounded-full bg-primary flex items-center justify-center">
+            <span className="text-white text-[11px] font-bold">{adminInitials || "SP"}</span>
+          </div>
+          <span className="hidden sm:inline text-xs font-medium text-white/90 max-w-[100px] truncate">
+            {displayName.split(" ")[0]}
+          </span>
+        </button>
       </header>
 
-      {/* Mobile Drawer Backdrop */}
-      {sidebarOpen && (
-        <div
-          onClick={() => setSidebarOpen(false)}
-          className="fixed inset-0 bg-dark/50 backdrop-blur-xs z-40 lg:hidden transition-opacity"
-        />
-      )}
-
-      {/* Sidebar (Slide-over Drawer on < lg, Persistent on lg+) */}
-      <aside
-        className={`fixed inset-y-0 left-0 z-50 w-64 lg:static lg:w-60 bg-primary-deep flex flex-col shrink-0 transition-transform duration-200 ease-out ${
-          sidebarOpen ? "translate-x-0 shadow-2xl" : "-translate-x-full lg:translate-x-0"
-        }`}
-      >
+      {/* Desktop Persistent Sidebar (lg+) */}
+      <aside className="hidden lg:flex w-60 bg-primary-deep flex-col shrink-0">
         {/* Logo */}
-        <div className="px-5 pt-5 pb-4 lg:pt-6 lg:pb-5 border-b border-white/10 flex items-center justify-between gap-2">
+        <div className="px-5 pt-6 pb-5 border-b border-white/10">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-primary flex items-center justify-center shrink-0">
               <UtensilsCrossed size={18} className="text-white" />
@@ -731,14 +719,6 @@ export default function AdminLayout() {
               <p className="text-soft-green text-[10px] font-medium">Admin Panel</p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => setSidebarOpen(false)}
-            aria-label="Tutup Menu"
-            className="lg:hidden w-8 h-8 rounded-xl bg-white/10 hover:bg-white/15 flex items-center justify-center text-white/70 hover:text-white shrink-0"
-          >
-            <X size={16} />
-          </button>
         </div>
 
         {/* Nav */}
@@ -801,36 +781,168 @@ export default function AdminLayout() {
       {/* Main Content */}
       <div className="flex-1 min-h-0 overflow-hidden">{renderContent()}</div>
 
-      {/* Mobile Bottom Quick Navigation Bar (< md) */}
-      <nav className="md:hidden bg-white border-t border-beige-dark px-1.5 py-1.5 flex items-center justify-around shrink-0 z-20">
-        {MOBILE_BOTTOM_NAV.map((item) => {
-          const active = page === item.id && !selectedOrderId;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => handleSelectNav(item.id)}
-              className={`flex flex-col items-center justify-center gap-0.5 px-2.5 py-1 rounded-xl text-[10px] font-semibold transition-colors ${
-                active ? "text-primary bg-primary/10" : "text-dark/45 hover:text-dark"
+      {/* Bottom Sheet: Menu Lainnya & Akun (< lg) */}
+      {moreMenuOpen && (
+        <div className="fixed inset-0 z-40 lg:hidden flex flex-col justify-end">
+          <div
+            onClick={() => setMoreMenuOpen(false)}
+            className="absolute inset-0 bg-dark/45 backdrop-blur-xs transition-opacity"
+          />
+          <div className="relative bg-white rounded-t-3xl border-t border-beige-dark shadow-2xl w-full max-w-xl mx-auto px-5 pt-3 pb-5 space-y-4">
+            {/* Drag Handle */}
+            <div className="w-10 h-1 rounded-full bg-dark/15 mx-auto" />
+
+            {/* Sheet Header */}
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-bold text-dark">Menu Lainnya</h2>
+                <p className="text-xs text-dark/45">Kelola fitur tambahan & akun admin</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMoreMenuOpen(false)}
+                aria-label="Tutup Menu Lainnya"
+                className="w-8 h-8 rounded-xl bg-beige text-dark/60 hover:text-dark flex items-center justify-center transition-colors"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {/* Grid Navigasi Tambahan */}
+            <div className="grid grid-cols-3 gap-2.5">
+              {MORE_SHEET_ITEMS.map((item) => {
+                const active = page === item.id && !selectedOrderId;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleSelectNav(item.id)}
+                    className={`flex flex-col items-center justify-center gap-2 p-3.5 rounded-2xl border transition-all ${
+                      active
+                        ? "bg-primary text-white border-primary shadow-sm"
+                        : "bg-beige/60 text-dark/75 border-beige-dark hover:border-primary/40"
+                    }`}
+                  >
+                    <div
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center ${
+                        active ? "bg-white/15 text-white" : "bg-white text-primary shadow-xs"
+                      }`}
+                    >
+                      <item.icon size={18} />
+                    </div>
+                    <span className="text-xs font-semibold leading-tight text-center">
+                      {item.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Profil Admin & Logout */}
+            <div className="pt-3 border-t border-beige-dark flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-full bg-primary flex items-center justify-center shrink-0">
+                  <span className="text-white text-xs font-bold">{adminInitials || "SP"}</span>
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-dark leading-tight truncate">
+                    {displayName}
+                  </p>
+                  <p className="text-[11px] text-dark/50 truncate">
+                    {currentUser?.email || settings.admin_role_label || "Admin Restoran"}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-danger/10 text-danger hover:bg-danger hover:text-white text-xs font-bold transition-colors shrink-0"
+              >
+                <LogOut size={14} />
+                Keluar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Optimized Mobile & Tablet Bottom Navbar (< lg) */}
+      <nav
+        aria-label="Navigasi Utama Admin"
+        className="lg:hidden bg-white/95 backdrop-blur-md border-t border-beige-dark shadow-[0_-2px_12px_rgba(37,37,37,0.04)] shrink-0 z-30"
+      >
+        <div className="grid grid-cols-5 md:grid-cols-7 max-w-2xl mx-auto px-1">
+          {MOBILE_BOTTOM_NAV.map((item) => {
+            const active = page === item.id && !selectedOrderId && !moreMenuOpen;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => handleSelectNav(item.id)}
+                className={`${
+                  item.tabletOnly ? "hidden md:flex" : "flex"
+                } relative flex-col items-center justify-center gap-1 py-2 px-1 transition-colors ${
+                  active ? "text-primary" : "text-dark/45 hover:text-dark/75"
+                }`}
+              >
+                {active && (
+                  <span className="absolute top-0 left-1/2 -translate-x-1/2 w-7 h-0.5 rounded-full bg-primary" />
+                )}
+                <span
+                  className={`flex items-center justify-center w-10 h-7 rounded-full transition-colors ${
+                    active ? "bg-primary/12" : "bg-transparent"
+                  }`}
+                >
+                  <item.icon size={18} className={active ? "text-primary" : "text-current"} />
+                </span>
+                <span className={`text-[10px] leading-none truncate max-w-full ${active ? "font-bold" : "font-medium"}`}>
+                  {item.shortLabel}
+                </span>
+              </button>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={() => setMoreMenuOpen((prev) => !prev)}
+            className={`relative flex flex-col items-center justify-center gap-1 py-2 px-1 transition-colors ${
+              moreMenuOpen || isAlwaysMoreActive
+                ? "text-primary"
+                : isMobileOnlyMoreActive
+                ? "max-md:text-primary text-dark/45 hover:text-dark/75"
+                : "text-dark/45 hover:text-dark/75"
+            }`}
+          >
+            {(moreMenuOpen || isAlwaysMoreActive) && (
+              <span className="absolute top-0 left-1/2 -translate-x-1/2 w-7 h-0.5 rounded-full bg-primary" />
+            )}
+            {!moreMenuOpen && !isAlwaysMoreActive && isMobileOnlyMoreActive && (
+              <span className="md:hidden absolute top-0 left-1/2 -translate-x-1/2 w-7 h-0.5 rounded-full bg-primary" />
+            )}
+            <span
+              className={`flex items-center justify-center w-10 h-7 rounded-full transition-colors ${
+                moreMenuOpen || isAlwaysMoreActive
+                  ? "bg-primary/12"
+                  : isMobileOnlyMoreActive
+                  ? "max-md:bg-primary/12 bg-transparent"
+                  : "bg-transparent"
               }`}
             >
-              <item.icon size={16} className={active ? "text-primary" : "text-dark/45"} />
-              <span className="truncate">{item.shortLabel}</span>
-            </button>
-          );
-        })}
-        <button
-          type="button"
-          onClick={() => setSidebarOpen(true)}
-          className={`flex flex-col items-center justify-center gap-0.5 px-2.5 py-1 rounded-xl text-[10px] font-semibold transition-colors ${
-            ["categories", "users", "settings"].includes(page) && !selectedOrderId
-              ? "text-primary bg-primary/10"
-              : "text-dark/45 hover:text-dark"
-          }`}
-        >
-          <Menu size={16} />
-          <span>Lainnya</span>
-        </button>
+              <LayoutGrid size={18} />
+            </span>
+            <span
+              className={`text-[10px] leading-none truncate max-w-full ${
+                moreMenuOpen || isAlwaysMoreActive
+                  ? "font-bold"
+                  : isMobileOnlyMoreActive
+                  ? "max-md:font-bold font-medium"
+                  : "font-medium"
+              }`}
+            >
+              Lainnya
+            </span>
+          </button>
+        </div>
       </nav>
     </div>
   );
