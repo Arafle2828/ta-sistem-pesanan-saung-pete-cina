@@ -1,7 +1,7 @@
 import express from "express";
 import crypto from "node:crypto";
 import { query, pool, generateQrToken, getRestaurantSettings } from "../config/db.js";
-import { authenticate } from "../middleware/auth.js";
+import { authenticate, requireRole } from "../middleware/auth.js";
 
 const router = express.Router();
 
@@ -280,7 +280,7 @@ router.post("/", async (req, res) => {
 });
 
 // 2. Ambil Daftar Pesanan (Staf/Dapur/Kasir)
-router.get("/", authenticate, async (req, res) => {
+router.get("/", authenticate, requireRole("admin", "cashier", "kitchen"), async (req, res) => {
   try {
     const { status, date, table_number } = req.query;
 
@@ -399,8 +399,8 @@ router.get("/:id", async (req, res) => {
   }
 });
 
-// 4. Update Status Pesanan (Dapur / Kasir)
-router.patch("/:id/status", authenticate, async (req, res) => {
+// 4. Update Status Pesanan (Dapur / Kasir / Admin)
+router.patch("/:id/status", authenticate, requireRole("admin", "cashier", "kitchen"), async (req, res) => {
   try {
     const { id } = req.params;
     const rawStatus = req.body.status;

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   QrCode,
   Banknote,
@@ -57,6 +57,7 @@ interface CashierPageProps {
 }
 
 export default function CashierPage({ standalone = false }: CashierPageProps) {
+  const navigate = useNavigate();
   const [orders, setOrders] = useState<Order[]>([]);
   const [tables, setTables] = useState<TableInfo[]>([]);
   const [menus, setMenus] = useState<MenuItem[]>([]);
@@ -481,13 +482,15 @@ export default function CashierPage({ standalone = false }: CashierPageProps) {
               <ChefHat size={13} />
               <span>Dapur</span>
             </Link>
-            <Link
-              to="/admin"
-              className="inline-flex items-center gap-1.5 bg-white/10 hover:bg-white/15 text-white text-xs font-semibold px-3 py-1.5 rounded-xl transition-colors"
-            >
-              <LayoutDashboard size={13} />
-              <span>Admin</span>
-            </Link>
+            {currentUser?.role === "admin" && (
+              <Link
+                to="/admin"
+                className="inline-flex items-center gap-1.5 bg-white/10 hover:bg-white/15 text-white text-xs font-semibold px-3 py-1.5 rounded-xl transition-colors"
+              >
+                <LayoutDashboard size={13} />
+                <span>Admin</span>
+              </Link>
+            )}
 
             <button
               type="button"
@@ -496,6 +499,19 @@ export default function CashierPage({ standalone = false }: CashierPageProps) {
             >
               <User size={13} />
               <span>{currentUser?.name || "Kasir Aktif"}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                api.logout();
+                navigate("/login", { replace: true });
+              }}
+              title="Keluar (Logout)"
+              className="inline-flex items-center gap-1.5 bg-white/10 hover:bg-danger/80 text-white/80 hover:text-white text-xs font-semibold px-3 py-1.5 rounded-xl transition-colors"
+            >
+              <LogOut size={13} />
+              <span>Keluar</span>
             </button>
           </div>
         </header>
@@ -1431,7 +1447,8 @@ export default function CashierPage({ standalone = false }: CashierPageProps) {
                     onClick={() => {
                       api.logout();
                       setCurrentUser(null);
-                      showToast("success", "Berhasil keluar ke mode kasir default.");
+                      setLoginOpen(false);
+                      navigate("/login", { replace: true });
                     }}
                     className="text-xs text-danger font-bold inline-flex items-center gap-1"
                   >

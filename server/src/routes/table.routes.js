@@ -30,8 +30,8 @@ async function cleanupExpiredTableSessions(clientOrPool = pool, force = true) {
   `);
 }
 
-// 1. Ambil Semua Meja beserta jumlah pesanan aktif & status sesi di masing-masing meja
-router.get("/", async (req, res) => {
+// 1. Ambil Semua Meja beserta jumlah pesanan aktif & status sesi di masing-masing meja (Staf)
+router.get("/", authenticate, requireRole("admin", "cashier", "kitchen"), async (req, res) => {
   try {
     await cleanupExpiredTableSessions(pool, false);
 
@@ -296,8 +296,8 @@ router.post("/", authenticate, requireRole("admin"), async (req, res) => {
   }
 });
 
-// 3. Acak Ulang (Regenerate) Token QR Code untuk 1 Meja
-router.post("/:id/regenerate-qr", async (req, res) => {
+// 3. Acak Ulang (Regenerate) Token QR Code untuk 1 Meja (Admin / Kasir)
+router.post("/:id/regenerate-qr", authenticate, requireRole("admin", "cashier"), async (req, res) => {
   try {
     const { id } = req.params;
     const findRes = await query(
@@ -332,8 +332,8 @@ router.post("/:id/regenerate-qr", async (req, res) => {
   }
 });
 
-// 4. Acak Ulang Semua QR Code Meja Sekaligus
-router.post("/regenerate-all-qr", async (req, res) => {
+// 4. Acak Ulang Semua QR Code Meja Sekaligus (Hanya Admin)
+router.post("/regenerate-all-qr", authenticate, requireRole("admin"), async (req, res) => {
   try {
     const allTables = await query("SELECT id, table_number FROM tables ORDER BY table_number ASC");
     const updated = [];
@@ -357,7 +357,7 @@ router.post("/regenerate-all-qr", async (req, res) => {
 });
 
 // 5. Reset / Buka Kunci Sesi Meja secara Manual (Kasir / Admin)
-router.post("/:id/reset-session", async (req, res) => {
+router.post("/:id/reset-session", authenticate, requireRole("admin", "cashier"), async (req, res) => {
   try {
     const { id } = req.params;
     const result = await query(
@@ -391,7 +391,7 @@ router.post("/:id/reset-session", async (req, res) => {
 });
 
 // 6. Ubah Status Meja (mendukung ID UUID maupun table_number)
-router.patch("/:id/status", authenticate, async (req, res) => {
+router.patch("/:id/status", authenticate, requireRole("admin", "cashier", "kitchen"), async (req, res) => {
   try {
     const { id } = req.params;
     const { status } = req.body;

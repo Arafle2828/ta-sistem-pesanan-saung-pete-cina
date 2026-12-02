@@ -21,6 +21,22 @@ export const CATEGORIES: MenuCategory[] = [
 
 export type OrderStatus = "new" | "processing" | "preparing" | "ready" | "done";
 export type PaymentMethod = "Cash" | "Debit" | "QRIS";
+export type StaffRole = "admin" | "cashier" | "kitchen";
+
+export interface StaffUser {
+  id: string;
+  name: string;
+  email: string;
+  role: StaffRole;
+  created_at?: string;
+}
+
+export function getDefaultRouteForRole(role?: string | null): string {
+  if (role === "admin") return "/admin";
+  if (role === "cashier") return "/kasir";
+  if (role === "kitchen") return "/kitchen";
+  return "/login";
+}
 
 export interface MenuItem {
   id: string | number;
@@ -248,7 +264,22 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
     },
   });
 
-  const data = await response.json();
+  let data: any = {};
+  try {
+    data = await response.json();
+  } catch {
+    data = {};
+  }
+
+  if (response.status === 401 && endpoint !== "/auth/login") {
+    localStorage.removeItem("spc_token");
+    localStorage.removeItem("spc_user");
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("spc-auth-expired"));
+      window.dispatchEvent(new CustomEvent("spc-auth-changed", { detail: null }));
+    }
+  }
+
   if (!response.ok) {
     throw new Error(data.message || `Request gagal dengan status ${response.status}`);
   }
@@ -334,25 +365,47 @@ export function mapDbOrderToUi(row: any): Order {
 export const api = {
   // Auth
   async login(email: string, password: string) {
-    const res = await request<{ success: boolean; token: string; user: any }>("/auth/login", {
+    const res = await request<{ success: boolean; token: string; user: StaffUser }>("/auth/login", {
       method: "POST",
       body: JSON.stringify({ email, password }),
     });
     if (res.token) {
       localStorage.setItem("spc_token", res.token);
       localStorage.setItem("spc_user", JSON.stringify(res.user));
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("spc-auth-changed", { detail: res.user }));
+      }
     }
     return res;
+  },
+
+  async getMe() {
+    const res = await request<{ success: boolean; user: StaffUser }>("/auth/me");
+    if (res.user) {
+      localStorage.setItem("spc_user", JSON.stringify(res.user));
+    }
+    return res;
+  },
+
+  getToken(): string | null {
+    return localStorage.getItem("spc_token");
   },
 
   logout() {
     localStorage.removeItem("spc_token");
     localStorage.removeItem("spc_user");
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("spc-auth-changed", { detail: null }));
+    }
   },
 
-  getCurrentUser() {
-    const raw = localStorage.getItem("spc_user");
-    return raw ? JSON.parse(raw) : null;
+  getCurrentUser(): StaffUser | null {
+    try {
+      const raw = localStorage.getItem("spc_user");
+      return raw ? (JSON.parse(raw) as StaffUser) : null;
+    } catch {
+      return null;
+    }
   },
 
   // Menus & Categories
@@ -693,38 +746,24 @@ export const api = {
   async updateSettings(
     payload: Partial<RestaurantSettings>
   ): Promise<{ success: boolean; message: string; settings: RestaurantSettings }> {
-    const mergedLocal: RestaurantSettings = {
-      ...getCachedSettings(),
-      ...payload,
-      updated_at: new Date().toISOString(),
+    const res = await request<{
+      success: boolean;
+      message: string;
+      settings: Partial<RestaurantSettings>;
+    }>("/settings", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    });
+    const saved: RestaurantSettings = {
+      ...DEFAULT_RESTAURANT_SETTINGS,
+      ...(res.settings || {}),
     };
-    try {
-      const res = await request<{
-        success: boolean;
-        message: string;
-        settings: Partial<RestaurantSettings>;
-      }>("/settings", {
-        method: "PUT",
-        body: JSON.stringify(payload),
-      });
-      const saved: RestaurantSettings = {
-        ...DEFAULT_RESTAURANT_SETTINGS,
-        ...(res.settings || mergedLocal),
-      };
-      setCachedSettings(saved);
-      return {
-        success: true,
-        message: res.message || "Pengaturan berhasil disimpan.",
-        settings: saved,
-      };
-    } catch {
-      setCachedSettings(mergedLocal);
-      return {
-        success: true,
-        message: "Pengaturan berhasil disimpan (mode penyimpanan lokal).",
-        settings: mergedLocal,
-      };
-    }
+    setCachedSettings(saved);
+    return {
+      success: true,
+      message: res.message || "Pengaturan berhasil disimpan.",
+      settings: saved,
+    };
   },
 
   async resetSettings(): Promise<{
@@ -732,32 +771,23 @@ export const api = {
     message: string;
     settings: RestaurantSettings;
   }> {
-    try {
-      const res = await request<{
-        success: boolean;
-        message: string;
-        settings: Partial<RestaurantSettings>;
-      }>("/settings/reset", {
-        method: "POST",
-      });
-      const reset: RestaurantSettings = {
-        ...DEFAULT_RESTAURANT_SETTINGS,
-        ...(res.settings || {}),
-      };
-      setCachedSettings(reset);
-      return {
-        success: true,
-        message: res.message || "Pengaturan berhasil dikembalikan ke bawaan.",
-        settings: reset,
-      };
-    } catch {
-      setCachedSettings(DEFAULT_RESTAURANT_SETTINGS);
-      return {
-        success: true,
-        message: "Pengaturan berhasil dikembalikan ke pengaturan awal.",
-        settings: { ...DEFAULT_RESTAURANT_SETTINGS },
-      };
-    }
+    const res = await request<{
+      success: boolean;
+      message: string;
+      settings: Partial<RestaurantSettings>;
+    }>("/settings/reset", {
+      method: "POST",
+    });
+    const reset: RestaurantSettings = {
+      ...DEFAULT_RESTAURANT_SETTINGS,
+      ...(res.settings || {}),
+    };
+    setCachedSettings(reset);
+    return {
+      success: true,
+      message: res.message || "Pengaturan berhasil dikembalikan ke bawaan.",
+      settings: reset,
+    };
   },
 
   async changeAdminPassword(payload: {

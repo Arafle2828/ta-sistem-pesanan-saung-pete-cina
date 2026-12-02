@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   LayoutDashboard,
   ShoppingBag,
@@ -575,10 +576,17 @@ const MOBILE_BOTTOM_NAV: {
 ];
 
 export default function AdminLayout() {
+  const navigate = useNavigate();
   const [page, setPage] = useState<AdminPage>("dashboard");
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(false);
   const [settings, setSettings] = useState<RestaurantSettings>(() => getCachedSettings());
+  const currentUser = api.getCurrentUser();
+
+  const handleLogout = () => {
+    api.logout();
+    navigate("/login", { replace: true });
+  };
 
   useEffect(() => {
     api
@@ -605,7 +613,8 @@ export default function AdminLayout() {
     setSidebarOpen(false);
   };
 
-  const adminInitials = (settings.admin_display_name || "SP")
+  const displayName = currentUser?.name || settings.admin_display_name || "Pemilik Saung";
+  const adminInitials = displayName
     .split(" ")
     .filter(Boolean)
     .slice(0, 2)
@@ -671,17 +680,28 @@ export default function AdminLayout() {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => handleSelectNav("settings")}
-          title="Pengaturan"
-          className="flex items-center gap-2 bg-white/10 hover:bg-white/15 px-2.5 py-1.5 rounded-xl transition-colors shrink-0"
-        >
-          <div className="w-6 h-6 rounded-full bg-primary flex items-center justify-center">
-            <span className="text-white text-[10px] font-bold">{adminInitials || "SP"}</span>
-          </div>
-          <Settings size={14} className="text-white/70" />
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => handleSelectNav("settings")}
+            title="Pengaturan"
+            className="flex items-center gap-2 bg-white/10 hover:bg-white/15 px-2.5 py-1.5 rounded-xl transition-colors shrink-0"
+          >
+            <div className="w-6 h-6 rounded-full bg-primary flex items-center justify-center">
+              <span className="text-white text-[10px] font-bold">{adminInitials || "SP"}</span>
+            </div>
+            <Settings size={14} className="text-white/70" />
+          </button>
+          <button
+            type="button"
+            onClick={handleLogout}
+            title="Keluar (Logout)"
+            aria-label="Keluar (Logout)"
+            className="w-9 h-9 rounded-xl bg-white/10 hover:bg-danger/80 flex items-center justify-center text-white/80 hover:text-white transition-colors shrink-0"
+          >
+            <LogOut size={15} />
+          </button>
+        </div>
       </header>
 
       {/* Mobile Drawer Backdrop */}
@@ -759,18 +779,20 @@ export default function AdminLayout() {
             </div>
             <div className="flex-1 min-w-0">
               <p className="text-white text-xs font-semibold leading-tight truncate">
-                {settings.admin_display_name || "Pemilik Saung"}
+                {displayName}
               </p>
-              <p className="text-white/30 text-[10px] truncate">
-                {settings.admin_role_label || "Admin Restoran"}
+              <p className="text-white/40 text-[10px] truncate">
+                {currentUser?.email || settings.admin_role_label || "Admin Restoran"}
               </p>
             </div>
             <button
-              onClick={() => handleSelectNav("settings")}
-              title="Pengaturan Akun"
-              className="w-7 h-7 rounded-lg hover:bg-white/10 flex items-center justify-center transition-colors"
+              type="button"
+              onClick={handleLogout}
+              title="Keluar (Logout)"
+              aria-label="Keluar (Logout)"
+              className="w-8 h-8 rounded-lg hover:bg-danger/80 text-white/50 hover:text-white flex items-center justify-center transition-colors"
             >
-              <LogOut size={14} className="text-white/30 hover:text-white/60" />
+              <LogOut size={14} />
             </button>
           </div>
         </div>

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   Clock,
   ChefHat,
@@ -10,6 +10,7 @@ import {
   LayoutGrid,
   User,
   CreditCard,
+  LogOut,
 } from "lucide-react";
 import {
   api,
@@ -98,6 +99,8 @@ function elapsed(time: string): string {
 }
 
 export default function OrderMonitor() {
+  const navigate = useNavigate();
+  const currentUser = api.getCurrentUser();
   const [orders, setOrders] = useState<Order[]>([]);
   const [tables, setTables] = useState<TableInfo[]>([]);
   const [selectedTable, setSelectedTable] = useState<number | null>(null);
@@ -213,13 +216,27 @@ export default function OrderMonitor() {
             </span>
             <span className="text-white/50 ml-1">pesanan aktif</span>
           </div>
-          <Link
-            to="/kasir"
-            className="flex items-center gap-1.5 bg-gold text-white hover:bg-gold/90 text-xs font-bold px-3 py-2 rounded-xl transition-colors shadow-sm"
+          {currentUser?.role !== "kitchen" && (
+            <Link
+              to="/kasir"
+              className="flex items-center gap-1.5 bg-gold text-white hover:bg-gold/90 text-xs font-bold px-3 py-2 rounded-xl transition-colors shadow-sm"
+            >
+              <CreditCard size={13} />
+              <span>Buka Kasir</span>
+            </Link>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              api.logout();
+              navigate("/login", { replace: true });
+            }}
+            title="Keluar (Logout)"
+            className="flex items-center gap-1.5 bg-white/10 hover:bg-danger/80 text-white/80 hover:text-white text-xs font-semibold px-3 py-2 rounded-xl transition-colors"
           >
-            <CreditCard size={13} />
-            <span>Buka Kasir</span>
-          </Link>
+            <LogOut size={13} />
+            <span>Keluar</span>
+          </button>
         </div>
       </div>
 

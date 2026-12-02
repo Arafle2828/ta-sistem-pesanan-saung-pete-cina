@@ -1,10 +1,12 @@
 import { Suspense, lazy } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
+import ProtectedRoute from "./components/ProtectedRoute";
 
 const CustomerOrder = lazy(() => import("./pages/CustomerOrder"));
 const OrderMonitor = lazy(() => import("./pages/OrderMonitor"));
 const AdminLayout = lazy(() => import("./pages/AdminLayout"));
 const CashierPage = lazy(() => import("./pages/CashierPage"));
+const LoginPage = lazy(() => import("./pages/LoginPage"));
 
 function PageFallback() {
   return (
@@ -24,10 +26,39 @@ export default function App() {
         <Route path="/" element={<CustomerOrder />} />
         <Route path="/order" element={<CustomerOrder />} />
         <Route path="/order/:qrToken" element={<CustomerOrder />} />
-        <Route path="/kitchen" element={<OrderMonitor />} />
-        <Route path="/kasir" element={<CashierPage standalone />} />
-        <Route path="/cashier" element={<CashierPage standalone />} />
-        <Route path="/admin" element={<AdminLayout />} />
+        <Route path="/login" element={<LoginPage />} />
+        <Route
+          path="/kitchen"
+          element={
+            <ProtectedRoute allowedRoles={["admin", "kitchen", "cashier"]}>
+              <OrderMonitor />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/kasir"
+          element={
+            <ProtectedRoute allowedRoles={["admin", "cashier"]}>
+              <CashierPage standalone />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/cashier"
+          element={
+            <ProtectedRoute allowedRoles={["admin", "cashier"]}>
+              <CashierPage standalone />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/admin"
+          element={
+            <ProtectedRoute allowedRoles={["admin"]}>
+              <AdminLayout />
+            </ProtectedRoute>
+          }
+        />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Suspense>

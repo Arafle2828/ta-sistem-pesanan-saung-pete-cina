@@ -172,7 +172,7 @@ router.get("/gateway-info", async (req, res) => {
 });
 
 // 1. Ringkasan Shift Kasir Hari Ini
-router.get("/summary/today", authenticate, async (req, res) => {
+router.get("/summary/today", authenticate, requireRole("admin", "cashier"), async (req, res) => {
   try {
     const paidRes = await query(`
       SELECT
@@ -228,7 +228,7 @@ router.get("/summary/today", authenticate, async (req, res) => {
 });
 
 // 2. Cari Pesanan via Kode Pembayaran QR / Nomor Pesanan (Scanner Kasir)
-router.get("/lookup/:code", authenticate, async (req, res) => {
+router.get("/lookup/:code", authenticate, requireRole("admin", "cashier"), async (req, res) => {
   try {
     const rawCode = decodeURIComponent(req.params.code || "").trim();
     if (!rawCode) {

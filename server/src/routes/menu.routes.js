@@ -124,7 +124,7 @@ router.put("/:id", authenticate, requireRole("admin"), async (req, res) => {
 });
 
 // 5. Toggle Status Ketersediaan Menu (Tersedia / Habis)
-router.patch("/:id/toggle", authenticate, async (req, res) => {
+router.patch("/:id/toggle", authenticate, requireRole("admin", "cashier", "kitchen"), async (req, res) => {
   try {
     const { id } = req.params;
     const toggleRes = await query(

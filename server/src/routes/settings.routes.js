@@ -8,7 +8,7 @@ import {
   getRestaurantSettings,
   normalizeSettingsRow,
 } from "../config/db.js";
-import { authenticate } from "../middleware/auth.js";
+import { authenticate, requireRole } from "../middleware/auth.js";
 
 const router = express.Router();
 
@@ -57,8 +57,8 @@ router.get("/", async (req, res) => {
   }
 });
 
-// 2. Simpan / Perbarui Pengaturan Restoran (Admin)
-router.put("/", authenticate, async (req, res) => {
+// 2. Simpan / Perbarui Pengaturan Restoran (Hanya Admin)
+router.put("/", authenticate, requireRole("admin"), async (req, res) => {
   const client = await pool.connect();
   try {
     const current = await getRestaurantSettings(client);
@@ -212,8 +212,8 @@ router.put("/", authenticate, async (req, res) => {
   }
 });
 
-// 3. Reset Pengaturan ke Default
-router.post("/reset", authenticate, async (req, res) => {
+// 3. Reset Pengaturan ke Default (Hanya Admin)
+router.post("/reset", authenticate, requireRole("admin"), async (req, res) => {
   const client = await pool.connect();
   try {
     const d = normalizeSettingsRow(DEFAULT_RESTAURANT_SETTINGS);
@@ -251,8 +251,8 @@ router.post("/reset", authenticate, async (req, res) => {
   }
 });
 
-// 4. Ganti Kata Sandi Admin
-router.post("/change-password", authenticate, async (req, res) => {
+// 4. Ganti Kata Sandi Admin (Hanya Admin)
+router.post("/change-password", authenticate, requireRole("admin"), async (req, res) => {
   try {
     const { current_password, new_password } = req.body;
     if (!new_password || String(new_password).length < 6) {
@@ -263,7 +263,8 @@ router.post("/change-password", authenticate, async (req, res) => {
     }
 
     const adminRes = await query(
-      "SELECT * FROM users WHERE role = 'admin' ORDER BY created_at ASC LIMIT 1"
+      "SELECT * FROM users WHERE id = $1 OR role = 'admin' ORDER BY CASE WHEN id = $1 THEN 0 ELSE 1 END, created_at ASC LIMIT 1",
+      [req.user.id]
     );
 
     const salt = await bcrypt.genSalt(10);
@@ -271,7 +272,13 @@ router.post("/change-password", authenticate, async (req, res) => {
 
     if (adminRes.rows.length > 0) {
       const adminUser = adminRes.rows[0];
-      if (current_password && adminUser.password_hash) {
+      if (!current_password) {
+        return res.status(400).json({
+          success: false,
+          message: "Kata sandi saat ini wajib diisi.",
+        });
+      }
+      if (adminUser.password_hash) {
         const isMatch = await bcrypt.compare(String(current_password), adminUser.password_hash);
         if (!isMatch) {
           return res.status(400).json({
