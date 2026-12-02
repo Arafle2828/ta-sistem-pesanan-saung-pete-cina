@@ -156,6 +156,46 @@ export async function getRestaurantSettings(clientOrPool = pool) {
 export async function ensureTableQrSessionSchema() {
   try {
     await pool.query(`
+      CREATE TABLE IF NOT EXISTS users (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        name VARCHAR(100) NOT NULL,
+        email VARCHAR(100) UNIQUE NOT NULL,
+        password_hash TEXT NOT NULL,
+        role user_role NOT NULL DEFAULT 'cashier',
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
+
+    await pool.query(`
+      INSERT INTO users (name, email, password_hash, role) VALUES
+        ('Pemilik Saung', 'admin@saungpetecina.com', '$2b$10$KofWdCoEt2QxLV00iQE1TOXawvnlup25rA99NuVoFjR2RmXQN04Z2', 'admin'),
+        ('Kasir Utama', 'kasir@saungpetecina.com', '$2b$10$KBKns8m4sta8qnLhoGHM3O97EtK.w7Y9OfkpaS2NFjVcXdMstB4y.', 'cashier'),
+        ('Koki Dapur', 'dapur@saungpetecina.com', '$2b$10$sDa5SwO3u6OTataI8l1kH.JigjJ84ATfQ6ehv4IXK8xl.7PlPb5ti', 'kitchen')
+      ON CONFLICT (email) DO NOTHING;
+    `);
+
+    await pool.query(`
+      DO $$
+      BEGIN
+        IF EXISTS (
+          SELECT 1
+          FROM information_schema.table_constraints tc
+          JOIN information_schema.constraint_column_usage ccu
+            ON tc.constraint_name = ccu.constraint_name
+          WHERE tc.table_name = 'payments'
+            AND tc.constraint_name = 'payments_cashier_id_fkey'
+            AND ccu.table_name = 'profiles'
+        ) THEN
+          ALTER TABLE payments DROP CONSTRAINT payments_cashier_id_fkey;
+          UPDATE payments SET cashier_id = NULL WHERE cashier_id IS NOT NULL AND cashier_id NOT IN (SELECT id FROM users);
+          ALTER TABLE payments
+            ADD CONSTRAINT payments_cashier_id_fkey
+            FOREIGN KEY (cashier_id) REFERENCES users(id) ON DELETE SET NULL;
+        END IF;
+      END $$;
+    `);
+
+    await pool.query(`
       ALTER TABLE tables
         ADD COLUMN IF NOT EXISTS qr_token VARCHAR(64) UNIQUE,
         ADD COLUMN IF NOT EXISTS active_session_token VARCHAR(64),
