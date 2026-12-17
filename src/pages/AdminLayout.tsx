@@ -27,6 +27,7 @@ import MenuManagement from "./MenuManagement";
 import OrderDetail from "./OrderDetail";
 import SettingsPage from "./SettingsPage";
 import CashierPage from "./CashierPage";
+import UserManagement from "./UserManagement";
 import {
   api,
   formatRp,
@@ -34,6 +35,7 @@ import {
   mapDbOrderToUi,
   type Order,
   type RestaurantSettings,
+  type StaffUser,
   type TableInfo,
 } from "../lib/api";
 
@@ -549,20 +551,6 @@ function TablesQrPage({ settings }: { settings: RestaurantSettings }) {
   );
 }
 
-function ComingSoon({ title }: { title: string }) {
-  return (
-    <div className="h-full flex flex-col items-center justify-center bg-beige gap-4 text-center px-6">
-      <div className="w-16 h-16 rounded-2xl bg-primary/10 flex items-center justify-center">
-        <Settings size={28} className="text-primary/40" />
-      </div>
-      <h2 className="text-xl font-bold text-dark">{title}</h2>
-      <p className="text-dark/40 text-sm max-w-xs">
-        Halaman ini sedang dalam pengembangan dan akan segera tersedia.
-      </p>
-    </div>
-  );
-}
-
 const MOBILE_BOTTOM_NAV: {
   id: AdminPage;
   shortLabel: string;
@@ -595,7 +583,7 @@ export default function AdminLayout() {
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [moreMenuOpen, setMoreMenuOpen] = useState<boolean>(false);
   const [settings, setSettings] = useState<RestaurantSettings>(() => getCachedSettings());
-  const currentUser = api.getCurrentUser();
+  const [currentUser, setCurrentUser] = useState<StaffUser | null>(() => api.getCurrentUser());
 
   const handleLogout = () => {
     setMoreMenuOpen(false);
@@ -615,8 +603,16 @@ export default function AdminLayout() {
       const detail = (e as CustomEvent<RestaurantSettings>).detail;
       if (detail) setSettings(detail);
     };
+    const onAuthChanged = (e: Event) => {
+      const detail = (e as CustomEvent<StaffUser | null>).detail;
+      setCurrentUser(detail ?? api.getCurrentUser());
+    };
     window.addEventListener("spc-settings-updated", onUpdated);
-    return () => window.removeEventListener("spc-settings-updated", onUpdated);
+    window.addEventListener("spc-auth-changed", onAuthChanged);
+    return () => {
+      window.removeEventListener("spc-settings-updated", onUpdated);
+      window.removeEventListener("spc-auth-changed", onAuthChanged);
+    };
   }, []);
 
   const handleViewOrder = (id: string) => setSelectedOrderId(id);
@@ -664,7 +660,7 @@ export default function AdminLayout() {
       case "categories":
         return <CategoriesPage />;
       case "users":
-        return <ComingSoon title="Manajemen Pengguna" />;
+        return <UserManagement />;
       case "settings":
         return <SettingsPage onSettingsSaved={setSettings} />;
     }

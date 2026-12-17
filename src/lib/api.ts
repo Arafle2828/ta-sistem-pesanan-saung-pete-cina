@@ -31,6 +31,11 @@ export interface StaffUser {
   created_at?: string;
 }
 
+export interface ManagedUser extends StaffUser {
+  created_at: string;
+  handled_transactions: number;
+}
+
 export function getDefaultRouteForRole(role?: string | null): string {
   if (role === "admin") return "/admin";
   if (role === "cashier") return "/kasir";
@@ -797,6 +802,88 @@ export const api = {
     return request<{ success: boolean; message: string }>("/settings/change-password", {
       method: "POST",
       body: JSON.stringify(payload),
+    });
+  },
+
+  // User Management (Admin)
+  async getUsers(params?: {
+    role?: StaffRole | "all";
+    search?: string;
+  }): Promise<{ success: boolean; users: ManagedUser[] }> {
+    const query = new URLSearchParams();
+    if (params?.role && params.role !== "all") query.append("role", params.role);
+    if (params?.search?.trim()) query.append("search", params.search.trim());
+    const qs = query.toString() ? `?${query.toString()}` : "";
+    return request<{ success: boolean; users: ManagedUser[] }>(`/users${qs}`);
+  },
+
+  async createUser(payload: {
+    name: string;
+    email: string;
+    password: string;
+    role: StaffRole;
+  }): Promise<{ success: boolean; message: string; user: ManagedUser }> {
+    return request<{ success: boolean; message: string; user: ManagedUser }>("/users", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async updateUser(
+    id: string,
+    payload: {
+      name: string;
+      email: string;
+      role: StaffRole;
+    }
+  ): Promise<{ success: boolean; message: string; user: ManagedUser; token?: string }> {
+    const res = await request<{
+      success: boolean;
+      message: string;
+      user: ManagedUser;
+      token?: string;
+    }>(`/users/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    });
+
+    const currentUser = api.getCurrentUser();
+    if (currentUser && String(currentUser.id) === String(res.user.id)) {
+      if (res.token) {
+        localStorage.setItem("spc_token", res.token);
+      }
+      const syncedUser: StaffUser = {
+        id: res.user.id,
+        name: res.user.name,
+        email: res.user.email,
+        role: res.user.role,
+        created_at: res.user.created_at,
+      };
+      localStorage.setItem("spc_user", JSON.stringify(syncedUser));
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("spc-auth-changed", { detail: syncedUser }));
+      }
+    }
+
+    return res;
+  },
+
+  async resetUserPassword(
+    id: string,
+    new_password: string
+  ): Promise<{ success: boolean; message: string }> {
+    return request<{ success: boolean; message: string }>(
+      `/users/${encodeURIComponent(id)}/password`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ new_password }),
+      }
+    );
+  },
+
+  async deleteUser(id: string): Promise<{ success: boolean; message: string }> {
+    return request<{ success: boolean; message: string }>(`/users/${encodeURIComponent(id)}`, {
+      method: "DELETE",
     });
   },
 };

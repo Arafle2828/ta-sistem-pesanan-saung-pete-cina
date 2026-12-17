@@ -208,4 +208,6 @@ CREATE TABLE expenses (
 ---
 *Skema database ini dirancang untuk kompatibel 100% dengan Supabase PostgreSQL serta mendukung fitur Supabase Realtime Subscriptions pada tabel `orders`.*
 
-> Versi yang dijalankan sesungguhnya (lengkap dengan indeks, trigger, penomoran pesanan, dan RLS) ada di `supabase/migrations/` dan `database/schema_db_saoengpetecina.sql`. Dokumentasi rincian 7 kategori, 57 daftar menu asli Saung Pete Cina, sinkronisasi Backend & Frontend, serta pembaruan URL gambar menu tersedia di `docs/sinkronisasi-database-backend-frontend.md` dan `docs/update-gambar-menu-database.md`.
+> **Dokumen Rancangan Basis Data Lengkap untuk Laporan Bab 4** (mencakup seluruh **9 tabel** terbaru termasuk `restaurant_settings`, kolom Pajak/Service Charge, kolom QRIS & Midtrans, diagram **ERD & LRS** siap cetak PNG/SVG/Draw.io, kamus data lengkap, analisis normalisasi 1NF–3NF, indeks, trigger, dan RLS) tersedia di [rancangan-basis-data-bab4.md](./rancangan-basis-data-bab4.md).
+>
+> Versi SQL yang dijalankan sesungguhnya (lengkap dengan indeks, trigger, penomoran pesanan, dan RLS) ada di `supabase/migrations/` dan `database/schema_db_saoengpetecina.sql`. Dokumentasi rincian 7 kategori, 57 daftar menu asli Saung Pete Cina, sinkronisasi Backend & Frontend, serta pembaruan URL gambar menu tersedia di `docs/sinkronisasi-database-backend-frontend.md` dan `docs/update-gambar-menu-database.md`.

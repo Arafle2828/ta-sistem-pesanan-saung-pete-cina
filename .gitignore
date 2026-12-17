@@ -26,7 +26,17 @@ docs/hasil-wawancara.md
 docs/analisis-sistem-berjalan.md
 docs/form-uat-bab4.md
 docs/form-uat-cetak.html
-
+docs/rancangan-struktur-menu-bab4.md
+docs/rancangan-tabel-basis-data-bab4.md
+docs/rancangan-interface-dan-penjelasannya.md
+docs/rancangan-basis-data-bab4.md
+docs/lampiran-rekap-uat.md
+docs/lampiran-wawancara.md
+screenshots/
+docs/bab1-pendahuluan.md
+docs/bab2-tinjauan-pustaka.md
+docs/bab5-penutup.md
+docs/daftar-pustaka.md
 # Ignore .ps1 file for Antigravity
 *.ps1
 
