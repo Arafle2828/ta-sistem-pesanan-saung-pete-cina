@@ -1,7 +1,7 @@
 # Perancangan Database & Diagram ERD (PostgreSQL / Supabase)
 ## Tahap 2 Metode Waterfall: Perancangan Sistem (System & Database Design)
 
-**Judul Tugas Akhir**: Rancang Bangun Sistem Pemesanan Menu, Monitoring Pesanan, dan Laporan Penjualan pada Saung Pete Cina Berbasis Web Menggunakan QR Code dengan Metode Waterfall  
+**Judul Tugas Akhir**: Pengembangan Sistem Pengelolaan Pesanan dan Laporan Penjualan Terintegrasi Berbasis Web pada Restoran Saoeng Pete Cina  
 
 ---
 

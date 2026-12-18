@@ -1,4 +1,4 @@
-# 🍽️ Rancang Bangun Sistem Pemesanan Menu, Monitoring Pesanan, dan Laporan Penjualan pada Saung Pete Cina Berbasis Web Menggunakan QR Code dengan Metode Waterfall
+# 🍽️ Pengembangan Sistem Pengelolaan Pesanan dan Laporan Penjualan Terintegrasi Berbasis Web pada Restoran Saoeng Pete Cina
 
 Selamat datang di repositori resmi Tugas Akhir pengembangan sistem informasi rumah makan Saung Pete Cina.
 

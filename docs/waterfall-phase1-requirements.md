@@ -1,7 +1,7 @@
 # Dokumen Spesifikasi Kebutuhan Perangkat Lunak (SKPL)
 ## Tahap 1 Metode Waterfall: Analisis Kebutuhan (Requirements Specification)
 
-**Judul Tugas Akhir**: RANCANG BANGUN SISTEM PENGELOLAAN PESANAN DAN LAPORAN PENJUALAN TERINTEGRASI BERBASIS WEB PADA SAOENG PETE CINA  
+**Judul Tugas Akhir**: PENGEMBANGAN SISTEM PENGELOLAAN PESANAN DAN LAPORAN PENJUALAN TERINTEGRASI BERBASIS WEB PADA RESTORAN SAOENG PETE CINA  
 **Objek Penelitian**: Rumah Makan Saung Pete Cina  
 **Tanggal**: 22 September 2026  
 

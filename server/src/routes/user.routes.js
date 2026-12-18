@@ -8,6 +8,8 @@ const router = express.Router();
 
 const VALID_ROLES = new Set(["admin", "cashier", "kitchen"]);
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PASSWORD_MIN_LENGTH = 8;
+const PASSWORD_MAX_LENGTH = 16;
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -122,10 +124,10 @@ router.post("/", async (req, res) => {
       });
     }
 
-    if (password.length < 6) {
+    if (password.length < PASSWORD_MIN_LENGTH || password.length > PASSWORD_MAX_LENGTH) {
       return res.status(400).json({
         success: false,
-        message: "Kata sandi minimal harus terdiri dari 6 karakter.",
+        message: `Kata sandi harus terdiri dari ${PASSWORD_MIN_LENGTH}-${PASSWORD_MAX_LENGTH} karakter.`,
       });
     }
 
@@ -313,10 +315,10 @@ router.patch("/:id/password", async (req, res) => {
     }
 
     const newPassword = String(req.body?.new_password || "");
-    if (newPassword.length < 6) {
+    if (newPassword.length < PASSWORD_MIN_LENGTH || newPassword.length > PASSWORD_MAX_LENGTH) {
       return res.status(400).json({
         success: false,
-        message: "Kata sandi baru minimal harus terdiri dari 6 karakter.",
+        message: `Kata sandi baru harus terdiri dari ${PASSWORD_MIN_LENGTH}-${PASSWORD_MAX_LENGTH} karakter.`,
       });
     }
 

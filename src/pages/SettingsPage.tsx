@@ -132,8 +132,8 @@ export default function SettingsPage({ onSettingsSaved }: Props) {
 
   const handlePasswordChange = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newPassword || newPassword.length < 6) {
-      showNotice("error", "Kata sandi baru minimal harus 6 karakter.");
+    if (!newPassword || newPassword.length < 8 || newPassword.length > 16) {
+      showNotice("error", "Kata sandi baru harus terdiri dari 8-16 karakter.");
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -1104,9 +1104,11 @@ export default function SettingsPage({ onSettingsSaved }: Props) {
                       </label>
                       <input
                         type="password"
+                        minLength={8}
+                        maxLength={16}
                         value={newPassword}
                         onChange={(e) => setNewPassword(e.target.value)}
-                        placeholder="Min. 6 karakter"
+                        placeholder="8-16 karakter"
                         className="w-full rounded-xl border border-beige-dark bg-beige/60 px-3.5 py-2.5 text-sm text-dark outline-none focus:border-primary focus:bg-white"
                       />
                     </div>
@@ -1116,6 +1118,8 @@ export default function SettingsPage({ onSettingsSaved }: Props) {
                       </label>
                       <input
                         type="password"
+                        minLength={8}
+                        maxLength={16}
                         value={confirmPassword}
                         onChange={(e) => setConfirmPassword(e.target.value)}
                         placeholder="Ulangi kata sandi baru"

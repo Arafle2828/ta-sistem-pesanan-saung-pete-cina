@@ -255,10 +255,11 @@ router.post("/reset", authenticate, requireRole("admin"), async (req, res) => {
 router.post("/change-password", authenticate, requireRole("admin"), async (req, res) => {
   try {
     const { current_password, new_password } = req.body;
-    if (!new_password || String(new_password).length < 6) {
+    const newPasswordStr = String(new_password || "");
+    if (newPasswordStr.length < 8 || newPasswordStr.length > 16) {
       return res.status(400).json({
         success: false,
-        message: "Kata sandi baru minimal harus terdiri dari 6 karakter.",
+        message: "Kata sandi baru harus terdiri dari 8-16 karakter.",
       });
     }
 
@@ -268,7 +269,7 @@ router.post("/change-password", authenticate, requireRole("admin"), async (req, 
     );
 
     const salt = await bcrypt.genSalt(10);
-    const newHash = await bcrypt.hash(String(new_password), salt);
+    const newHash = await bcrypt.hash(newPasswordStr, salt);
 
     if (adminRes.rows.length > 0) {
       const adminUser = adminRes.rows[0];

@@ -243,8 +243,8 @@ export default function UserManagement() {
     }
 
     if (!editingUser) {
-      if (form.password.length < 6) {
-        setModalError("Kata sandi minimal harus terdiri dari 6 karakter.");
+      if (form.password.length < 8 || form.password.length > 16) {
+        setModalError("Kata sandi harus terdiri dari 8-16 karakter.");
         return;
       }
       if (form.password !== form.confirmPassword) {
@@ -286,8 +286,8 @@ export default function UserManagement() {
     if (!resetTarget) return;
     setResetError(null);
 
-    if (resetPassword.length < 6) {
-      setResetError("Kata sandi baru minimal harus terdiri dari 6 karakter.");
+    if (resetPassword.length < 8 || resetPassword.length > 16) {
+      setResetError("Kata sandi baru harus terdiri dari 8-16 karakter.");
       return;
     }
     if (resetPassword !== resetConfirmPassword) {
@@ -900,10 +900,11 @@ export default function UserManagement() {
                       <input
                         type={showCreatePassword ? "text" : "password"}
                         required
-                        minLength={6}
+                        minLength={8}
+                        maxLength={16}
                         value={form.password}
                         onChange={(e) => setForm({ ...form, password: e.target.value })}
-                        placeholder="Minimal 6 karakter"
+                        placeholder="8-16 karakter"
                         className="w-full border border-beige-dark rounded-xl pl-10 pr-10 py-2.5 text-sm text-dark bg-beige/60 outline-none focus:border-primary focus:bg-white transition-colors"
                       />
                       <button
@@ -928,7 +929,8 @@ export default function UserManagement() {
                       <input
                         type={showCreatePassword ? "text" : "password"}
                         required
-                        minLength={6}
+                        minLength={8}
+                        maxLength={16}
                         value={form.confirmPassword}
                         onChange={(e) => setForm({ ...form, confirmPassword: e.target.value })}
                         placeholder="Ulangi kata sandi"
@@ -1025,10 +1027,11 @@ export default function UserManagement() {
                   <input
                     type={showResetPassword ? "text" : "password"}
                     required
-                    minLength={6}
+                    minLength={8}
+                    maxLength={16}
                     value={resetPassword}
                     onChange={(e) => setResetPassword(e.target.value)}
-                    placeholder="Minimal 6 karakter"
+                    placeholder="8-16 karakter"
                     className="w-full border border-beige-dark rounded-xl pl-10 pr-10 py-2.5 text-sm text-dark bg-beige/60 outline-none focus:border-primary focus:bg-white transition-colors"
                   />
                   <button
@@ -1054,7 +1057,8 @@ export default function UserManagement() {
                   <input
                     type={showResetPassword ? "text" : "password"}
                     required
-                    minLength={6}
+                    minLength={8}
+                    maxLength={16}
                     value={resetConfirmPassword}
                     onChange={(e) => setResetConfirmPassword(e.target.value)}
                     placeholder="Ulangi kata sandi baru"

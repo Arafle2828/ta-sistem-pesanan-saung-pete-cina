@@ -69,13 +69,21 @@ router.post("/register", authenticate, requireRole("admin"), async (req, res) =>
       return res.status(400).json({ success: false, message: "Semua bidang wajib diisi." });
     }
 
+    const passwordStr = String(password);
+    if (passwordStr.length < 8 || passwordStr.length > 16) {
+      return res.status(400).json({
+        success: false,
+        message: "Kata sandi harus terdiri dari 8-16 karakter.",
+      });
+    }
+
     const existing = await query("SELECT id FROM users WHERE email = $1", [email.toLowerCase().trim()]);
     if (existing.rows.length > 0) {
       return res.status(400).json({ success: false, message: "Email sudah terdaftar." });
     }
 
     const salt = await bcrypt.genSalt(10);
-    const passwordHash = await bcrypt.hash(password, salt);
+    const passwordHash = await bcrypt.hash(passwordStr, salt);
 
     const result = await query(
       "INSERT INTO users (name, email, password_hash, role) VALUES ($1, $2, $3, $4) RETURNING id, name, email, role, created_at",
