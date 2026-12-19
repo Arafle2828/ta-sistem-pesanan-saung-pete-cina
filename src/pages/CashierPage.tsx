@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   QrCode,
@@ -32,6 +32,7 @@ import {
   getCachedSettings,
   mapDbMenuToUi,
   mapDbOrderToUi,
+  playOrderNotificationSound,
   type CashierSummary,
   type MenuCategory,
   type MenuItem,
@@ -111,6 +112,10 @@ export default function CashierPage({ standalone = false }: CashierPageProps) {
     }, 4500);
   }, []);
 
+  const seenOrderIdsRef = useRef<Set<string> | null>(null);
+  const soundEnabledRef = useRef<boolean>(settings.sound_notification);
+  soundEnabledRef.current = settings.sound_notification;
+
   const loadData = useCallback(async () => {
     try {
       const [ordRes, sumRes, tblRes] = await Promise.all([
@@ -119,7 +124,19 @@ export default function CashierPage({ standalone = false }: CashierPageProps) {
         api.getTables().catch(() => null),
       ]);
       if (Array.isArray(ordRes.orders)) {
-        setOrders(ordRes.orders.map(mapDbOrderToUi));
+        const mapped = ordRes.orders.map(mapDbOrderToUi);
+        if (seenOrderIdsRef.current === null) {
+          seenOrderIdsRef.current = new Set(mapped.map((o) => o.id));
+        } else {
+          const hasNewIncoming = mapped.some(
+            (o) => !seenOrderIdsRef.current!.has(o.id) && o.status !== "done"
+          );
+          mapped.forEach((o) => seenOrderIdsRef.current!.add(o.id));
+          if (hasNewIncoming && soundEnabledRef.current) {
+            playOrderNotificationSound();
+          }
+        }
+        setOrders(mapped);
       }
       if (sumRes?.summary) {
         setSummary(sumRes.summary);

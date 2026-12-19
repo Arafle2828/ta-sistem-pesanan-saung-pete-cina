@@ -36,6 +36,32 @@ export interface ManagedUser extends StaffUser {
   handled_transactions: number;
 }
 
+export interface ExpenseItem {
+  id: string;
+  description: string;
+  amount: number;
+  category: string;
+  expense_date: string;
+  created_at?: string;
+}
+
+export interface ReportTransaction {
+  id?: string;
+  order_number: string;
+  created_at: string;
+  customer_name?: string;
+  order_type?: "dine-in" | "takeaway";
+  status?: string;
+  total_amount?: number;
+  table_number?: number | null;
+  payment_method: string;
+  payment_status?: string;
+  amount_paid: number;
+  change_amount?: number;
+  paid_at?: string | null;
+  cashier_name?: string | null;
+}
+
 export function getDefaultRouteForRole(role?: string | null): string {
   if (role === "admin") return "/admin";
   if (role === "cashier") return "/kasir";
@@ -177,7 +203,7 @@ export const DEFAULT_RESTAURANT_SETTINGS: RestaurantSettings = {
   restaurant_name: "Saung Pete Cina",
   tagline: "Masakan Nusantara & Sunda Autentik",
   welcome_message: "Silakan pilih menu dan pesan langsung dari meja Anda",
-  address: "Jl. Raya Pete Cina No. 18, Bogor, Jawa Barat",
+  address: "RT.001/RW.001, Central Karang, Karang Tengah, Tangerang City, Banten 15157 (behind/near CBD Ciledug)",
   phone: "0812-8899-7766",
   opening_hours: "Setiap Hari, 10:00 - 22:00 WIB",
   receipt_footer: "Terima kasih telah berkunjung ke Saung Pete Cina!",
@@ -240,6 +266,41 @@ export interface TableInfo {
 export const formatRp = (amount: number): string => {
   return "Rp " + Number(amount || 0).toLocaleString("id-ID");
 };
+
+export function playOrderNotificationSound(): boolean {
+  try {
+    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+    if (!AudioCtx) return false;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+
+    const osc1 = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    const gain = ctx.createGain();
+
+    osc1.type = "sine";
+    osc2.type = "triangle";
+    osc1.frequency.setValueAtTime(587.33, now);
+    osc1.frequency.setValueAtTime(880, now + 0.14);
+    osc2.frequency.setValueAtTime(293.66, now);
+    osc2.frequency.setValueAtTime(440, now + 0.14);
+
+    gain.gain.setValueAtTime(0.18, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+
+    osc1.connect(gain);
+    osc2.connect(gain);
+    gain.connect(ctx.destination);
+
+    osc1.start(now);
+    osc2.start(now);
+    osc1.stop(now + 0.55);
+    osc2.stop(now + 0.55);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 const defaultHost =
   typeof window !== "undefined" ? window.location.hostname || "localhost" : "localhost";
@@ -715,12 +776,23 @@ export const api = {
     return request<{ success: boolean; summary: any }>("/reports/summary");
   },
 
-  async getSalesChart(days = 7) {
-    return request<{ success: boolean; chartData: any[] }>(`/reports/sales-chart?days=${days}`);
+  async getSalesChart(days = 7, startDate?: string, endDate?: string) {
+    const params = new URLSearchParams();
+    if (startDate && endDate) {
+      params.append("start_date", startDate);
+      params.append("end_date", endDate);
+    } else {
+      params.append("days", String(days));
+    }
+    return request<{ success: boolean; chartData: any[] }>(`/reports/sales-chart?${params.toString()}`);
   },
 
-  async getBestSellers(limit = 6) {
-    return request<{ success: boolean; bestSellers: any[] }>(`/reports/best-sellers?limit=${limit}`);
+  async getBestSellers(limit = 6, startDate?: string, endDate?: string) {
+    const params = new URLSearchParams();
+    params.append("limit", String(limit));
+    if (startDate) params.append("start_date", startDate);
+    if (endDate) params.append("end_date", endDate);
+    return request<{ success: boolean; bestSellers: any[] }>(`/reports/best-sellers?${params.toString()}`);
   },
 
   async getTransactions(startDate?: string, endDate?: string) {
@@ -728,7 +800,57 @@ export const api = {
     if (startDate) params.append("start_date", startDate);
     if (endDate) params.append("end_date", endDate);
     const queryStr = params.toString() ? `?${params.toString()}` : "";
-    return request<{ success: boolean; transactions: any[] }>(`/reports/transactions${queryStr}`);
+    return request<{ success: boolean; transactions: ReportTransaction[] }>(`/reports/transactions${queryStr}`);
+  },
+
+  async getExpenses(startDate?: string, endDate?: string, category?: string) {
+    const params = new URLSearchParams();
+    if (startDate) params.append("start_date", startDate);
+    if (endDate) params.append("end_date", endDate);
+    if (category && category !== "Semua") params.append("category", category);
+    const queryStr = params.toString() ? `?${params.toString()}` : "";
+    return request<{ success: boolean; expenses: ExpenseItem[]; total_expenses: number }>(
+      `/reports/expenses${queryStr}`
+    );
+  },
+
+  async createExpense(payload: {
+    description: string;
+    amount: number;
+    category: string;
+    expense_date: string;
+  }) {
+    return request<{ success: boolean; message: string; expense: ExpenseItem }>("/reports/expenses", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async updateExpense(
+    id: string,
+    payload: {
+      description: string;
+      amount: number;
+      category: string;
+      expense_date: string;
+    }
+  ) {
+    return request<{ success: boolean; message: string; expense: ExpenseItem }>(
+      `/reports/expenses/${encodeURIComponent(id)}`,
+      {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      }
+    );
+  },
+
+  async deleteExpense(id: string) {
+    return request<{ success: boolean; message: string }>(
+      `/reports/expenses/${encodeURIComponent(id)}`,
+      {
+        method: "DELETE",
+      }
+    );
   },
 
   // Settings

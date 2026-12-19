@@ -58,7 +58,7 @@ function buildSimulatedQrisString({ merchantName, nmid, orderNumber, amount }) {
     tlv("54", String(Math.round(amount))) +
     tlv("58", "ID") +
     tlv("59", cleanMerchant) +
-    tlv("60", "BOGOR") +
+    tlv("60", "TANGERANG") +
     tlv("62", tlv("01", orderNumber.slice(0, 20))) +
     "6304";
   return body + crc16Ccitt(body);

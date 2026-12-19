@@ -27,6 +27,7 @@ import {
   formatRp,
   DEFAULT_RESTAURANT_SETTINGS,
   getCachedSettings,
+  playOrderNotificationSound,
   type RestaurantSettings,
 } from "../lib/api";
 
@@ -132,6 +133,10 @@ export default function SettingsPage({ onSettingsSaved }: Props) {
 
   const handlePasswordChange = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!currentPassword.trim()) {
+      showNotice("error", "Kata sandi saat ini wajib diisi.");
+      return;
+    }
     if (!newPassword || newPassword.length < 8 || newPassword.length > 16) {
       showNotice("error", "Kata sandi baru harus terdiri dari 8-16 karakter.");
       return;
@@ -144,7 +149,7 @@ export default function SettingsPage({ onSettingsSaved }: Props) {
     setChangingPass(true);
     try {
       const res = await api.changeAdminPassword({
-        current_password: currentPassword || undefined,
+        current_password: currentPassword,
         new_password: newPassword,
       });
       setCurrentPassword("");
@@ -159,34 +164,8 @@ export default function SettingsPage({ onSettingsSaved }: Props) {
   };
 
   const playTestNotificationSound = () => {
-    try {
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      const ctx = new AudioCtx();
-      const now = ctx.currentTime;
-
-      const osc1 = ctx.createOscillator();
-      const osc2 = ctx.createOscillator();
-      const gain = ctx.createGain();
-
-      osc1.type = "sine";
-      osc2.type = "triangle";
-      osc1.frequency.setValueAtTime(587.33, now); // D5
-      osc1.frequency.setValueAtTime(880, now + 0.14); // A5
-      osc2.frequency.setValueAtTime(293.66, now);
-      osc2.frequency.setValueAtTime(440, now + 0.14);
-
-      gain.gain.setValueAtTime(0.18, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
-
-      osc1.connect(gain);
-      osc2.connect(gain);
-      gain.connect(ctx.destination);
-
-      osc1.start(now);
-      osc2.start(now);
-      osc1.stop(now + 0.55);
-      osc2.stop(now + 0.55);
-    } catch {
+    const ok = playOrderNotificationSound();
+    if (!ok) {
       showNotice("error", "Browser tidak mendukung pemutaran audio otomatis.");
     }
   };
@@ -1088,10 +1067,11 @@ export default function SettingsPage({ onSettingsSaved }: Props) {
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <div>
                       <label className="block text-xs font-semibold text-dark/70 mb-1.5">
-                        Kata Sandi Saat Ini (Opsional)
+                        Kata Sandi Saat Ini
                       </label>
                       <input
                         type="password"
+                        required
                         value={currentPassword}
                         onChange={(e) => setCurrentPassword(e.target.value)}
                         placeholder="••••••••"
@@ -1131,7 +1111,7 @@ export default function SettingsPage({ onSettingsSaved }: Props) {
                   <div className="flex justify-end">
                     <button
                       type="submit"
-                      disabled={changingPass || !newPassword}
+                      disabled={changingPass || !currentPassword || !newPassword}
                       className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-wood text-white text-xs font-bold px-4 py-2.5 rounded-xl hover:bg-wood/90 transition-colors disabled:opacity-40"
                     >
                       <Lock size={13} />

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   Clock,
@@ -15,9 +15,12 @@ import {
 import {
   api,
   formatRp,
+  getCachedSettings,
   mapDbOrderToUi,
+  playOrderNotificationSound,
   type Order,
   type OrderStatus,
+  type RestaurantSettings,
   type TableInfo,
 } from "../lib/api";
 
@@ -104,6 +107,10 @@ export default function OrderMonitor() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [tables, setTables] = useState<TableInfo[]>([]);
   const [selectedTable, setSelectedTable] = useState<number | null>(null);
+  const [settings, setSettings] = useState<RestaurantSettings>(() => getCachedSettings());
+  const seenOrderIdsRef = useRef<Set<string> | null>(null);
+  const soundEnabledRef = useRef<boolean>(settings.sound_notification);
+  soundEnabledRef.current = settings.sound_notification;
   const [now, setNow] = useState(() =>
     new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })
   );
@@ -113,7 +120,19 @@ export default function OrderMonitor() {
       .getOrders()
       .then((res) => {
         if (Array.isArray(res.orders)) {
-          setOrders(res.orders.map(mapDbOrderToUi));
+          const mapped = res.orders.map(mapDbOrderToUi);
+          if (seenOrderIdsRef.current === null) {
+            seenOrderIdsRef.current = new Set(mapped.map((o) => o.id));
+          } else {
+            const hasNewIncoming = mapped.some(
+              (o) => !seenOrderIdsRef.current!.has(o.id) && o.status === "new"
+            );
+            mapped.forEach((o) => seenOrderIdsRef.current!.add(o.id));
+            if (hasNewIncoming && soundEnabledRef.current) {
+              playOrderNotificationSound();
+            }
+          }
+          setOrders(mapped);
         }
       })
       .catch(() => {});
@@ -129,11 +148,27 @@ export default function OrderMonitor() {
   }, []);
 
   useEffect(() => {
+    api
+      .getSettings()
+      .then((res) => {
+        if (res.settings) setSettings(res.settings);
+      })
+      .catch(() => {});
+    const onSettingsUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<RestaurantSettings>).detail;
+      if (detail) setSettings(detail);
+    };
+    window.addEventListener("spc-settings-updated", onSettingsUpdated);
+    return () => window.removeEventListener("spc-settings-updated", onSettingsUpdated);
+  }, []);
+
+  useEffect(() => {
     loadData();
+    const refreshMs = Math.max(3000, (settings.auto_refresh_seconds || 5) * 1000);
     const iv = setInterval(() => {
       loadData();
       setNow(new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }));
-    }, 5000);
+    }, refreshMs);
 
     const onStorage = () => loadData();
     window.addEventListener("storage", onStorage);
@@ -141,7 +176,7 @@ export default function OrderMonitor() {
       clearInterval(iv);
       window.removeEventListener("storage", onStorage);
     };
-  }, [loadData]);
+  }, [loadData, settings.auto_refresh_seconds]);
 
   const advance = async (order: Order) => {
     const next = NEXT_STATUS[order.status];

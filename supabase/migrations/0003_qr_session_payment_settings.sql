@@ -54,7 +54,7 @@ CREATE TABLE IF NOT EXISTS restaurant_settings (
   restaurant_name VARCHAR(120) NOT NULL DEFAULT 'Saung Pete Cina',
   tagline VARCHAR(255) NOT NULL DEFAULT 'Masakan Nusantara & Sunda Autentik',
   welcome_message VARCHAR(255) NOT NULL DEFAULT 'Silakan pilih menu dan pesan langsung dari meja Anda',
-  address TEXT NOT NULL DEFAULT 'Jl. Raya Pete Cina No. 18, Bogor, Jawa Barat',
+  address TEXT NOT NULL DEFAULT 'RT.001/RW.001, Central Karang, Karang Tengah, Tangerang City, Banten 15157 (behind/near CBD Ciledug)',
   phone VARCHAR(50) NOT NULL DEFAULT '0812-8899-7766',
   opening_hours VARCHAR(120) NOT NULL DEFAULT 'Setiap Hari, 10:00 - 22:00 WIB',
   receipt_footer TEXT NOT NULL DEFAULT 'Terima kasih telah berkunjung ke Saung Pete Cina!',
